@@ -193,7 +193,7 @@ class Lifecycle:
     def _cancel_compute(self, key):
         for component in (
             self.runtime,
-            *(getattr(self.runtime, n, None) for n in ("learning", "language", "conversations")),
+            *(getattr(self.runtime, n, None) for n in ("learning", "language", "conversations", "transfers")),
         ):
             supervisor = getattr(component, "supervisor", None)
             if supervisor:
@@ -223,6 +223,9 @@ class Lifecycle:
             db.execute("DELETE FROM budget_children WHERE allowance_id=?", (row["id"],))
 
     def _drain(self, db, operation, key):
+        transfers = getattr(self.runtime, "transfers", None)
+        if transfers is not None:
+            transfers.fence_model(key, db)
         for row in db.execute("SELECT * FROM grants WHERE adm=?", (key,)).fetchall():
             body = loads(row["body"])
             if body.get("model_deleted"):
@@ -285,6 +288,15 @@ class Lifecycle:
                     with self.store.db() as db, self.store.transaction(db):
                         self._advance(db, operation, "purging")
                 elif stage == "purging":
+                    # All compute supervisors are fenced above. Private output
+                    # and transfer staging belongs to this model, not its copies.
+                    import shutil
+
+                    staged = self.store.root / "staging" / key
+                    if staged.is_symlink() or staged.parent.is_symlink():
+                        raise RuntimeFault("invalid_data_path", "Model staging is linked")
+                    if staged.exists():
+                        shutil.rmtree(staged)
                     for name in loads(row["inventory"])["files"]:
                         path = self.store.root / name
                         if path.is_symlink() or (path.exists() and not path.is_file()):

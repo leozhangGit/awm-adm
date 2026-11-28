@@ -135,7 +135,12 @@ def test_registry_completion_failure_keeps_committed_instance_recoverable(runtim
     def fail_completion(instance=None, **kwargs):
         instance_files = list(runtime.store.root.glob("????????-????-????-????-????????????.db"))
         if instance is None and instance_files:
-            raise sqlite3.OperationalError("authored registry commit failure")
+            # Fail only registry completion after the independent model commit;
+            # publication now also reserves disk through the registry beforehand.
+            with sqlite3.connect(instance_files[0]) as probe:
+                committed = probe.execute("SELECT 1 FROM state WHERE id=1").fetchone()
+            if committed:
+                raise sqlite3.OperationalError("authored registry commit failure")
         with original(instance, **kwargs) as connection:
             yield connection
 
@@ -188,13 +193,13 @@ def test_owned_schema_migration_and_rollback(tmp_path):
     connection.execute("PRAGMA user_version=1")
     connection.execute("INSERT INTO instances VALUES ('example','preserved','failed')")
     migrate(connection, "registry")
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 19
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 20
     assert connection.execute("SELECT name FROM instances").fetchone()[0] == "preserved"
     connection.close()
 
     class Failing(sqlite3.Connection):
         def execute(self, sql, *args):
-            if sql.startswith("PRAGMA user_version=19"):
+            if sql.startswith("PRAGMA user_version=20"):
                 raise sqlite3.OperationalError("authored migration fault")
             return super().execute(sql, *args)
 
@@ -238,8 +243,8 @@ def test_caps_and_cold_admission_exhaustion_are_explicit(tmp_path):
         result = instance.query(adm["id"], {"op": "capabilities"}, limits={"max_work": 1})
         assert result["result"]["status"] == "inconclusive"
         assert "gaps" not in result["result"]
-        with pytest.raises(RuntimeFault):
-            instance.query(adm["id"], {"op": "capabilities"})
+        # Completed history does not consume the active queue slot.
+        assert instance.query(adm["id"], {"op": "capabilities"})["status"] == "completed"
         for limits in ({"max_work": True}, {"max_work": 1_000_001}, {"unknown": 1}):
             with pytest.raises(RuntimeFault):
                 instance.limits(limits)

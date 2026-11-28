@@ -213,15 +213,25 @@ def test_attributed_period_reports_keep_target_and_reporting_time_separate(app_r
     assert len(reports["items"]) == 2 and reports["scope"]["complete"] is True
 
 
-def test_source_revision_preserves_dependent_body_and_correction_holds_native_queries(app_runtime):
+@pytest.mark.parametrize("dependent_count", [1, 48])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_source_revision_preserves_dependent_body_and_correction_holds_native_queries(
+    app_runtime, dependent_count, legacy
+):
     from awm_adm.engine import Instance, build_candidate
     from awm_adm.runtime.protocol import pack
     from awm_adm.sources.compute import evidence
 
+    from .test_sources import fact as legacy_fact
+    from .test_sources import profile as legacy_profile
+
+    projection = legacy_profile() if legacy else catalog()
+    observed = (lambda value=7: legacy_fact(value)) if legacy else (lambda value=7: fact(0, value))
+
     rt = app_runtime
     key = rt.create("Dependency source")["instance_id"]
-    install(rt, key, projection=catalog())
-    accepted = project(rt, key, ingest(rt, key, [fact()]))
+    install(rt, key, projection=projection)
+    accepted = project(rt, key, ingest(rt, key, [observed()]))
     symbol = next(iter(accepted["result"]["cells"]))
     inst = Instance.restore(unpack(rt.store.snapshot(key)), mode="forward")
     body = {
@@ -236,17 +246,21 @@ def test_source_revision_preserves_dependent_body_and_correction_holds_native_qu
             ],
         },
     }
+    definitions = {"derived.low": body, **{f"derived.copy{i}": body for i in range(dependent_count - 1)}}
     candidate = build_candidate(
         inst._model,
-        {"derived.low": body},
+        definitions,
         candidate_id="dependent-fixture",
         evidence=[evidence({"synthetic": True})],
     )
     inst.receive(candidate, review_required=False)
     assert inst.decide_next()["status"] == "accepted"
     copy = rt.create("Dependent model", mode="forward", snapshot=pack(inst.export_snapshot()))["instance_id"]
-    install(rt, copy, projection=catalog())
-    assert project(rt, copy, ingest(rt, copy, [fact(0, 12)], item="new-observation"))["status"] == "accepted"
+    install(rt, copy, projection=projection)
+    updated = project(rt, copy, ingest(rt, copy, [observed(12)], item="new-observation"))
+    assert updated["status"] == "accepted"
+    if dependent_count > 32:
+        assert updated["result"]["local_preservation"]["count"] == dependent_count
     query = {
         "op": "evaluate",
         "module": "derived",
@@ -258,7 +272,8 @@ def test_source_revision_preserves_dependent_body_and_correction_holds_native_qu
 
     checked = validate_snapshot(unpack(rt.store.snapshot(copy)))
     assert checked["model"].document()["declarations"]["derived.low"] == body
-    ingest(rt, copy, [fact(0, 13)], item="new-observation", version_id="v2", supersedes_version="v1")
+    assert all(checked["model"].declaration(s) == body for s in definitions)
+    ingest(rt, copy, [observed(13)], item="new-observation", version_id="v2", supersedes_version="v1")
     assert rt.query(copy, query)["result"]["status"] == "needs_input"
     imported = rt.create("Held dependent copy", snapshot=rt.store.snapshot(copy))["instance_id"]
     assert rt.query(imported, query)["result"]["status"] == "needs_input"
@@ -346,8 +361,45 @@ def test_schema_upgrade_changes_no_legacy_domain_rows_or_retained_results(app_ru
     with rt.store.db(key) as db:
         # 17 and 18 have identical domain tables. Recreate the supported migration input.
         db.execute("PRAGMA user_version=17")
-        before = list(db.iterdump())
+        # Derived CAS/index rows may be added by migration. Every pre-existing
+        # domain row, receipt, source and result must remain byte-for-byte equal.
+        tables = [
+            r[0]
+            for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            if not r[0].startswith(("registry_", "model_"))
+        ]
+        before = {t: list(map(tuple, db.execute(f'SELECT * FROM "{t}"'))) for t in tables}
         migrate(db, "instance")
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 19
-        assert list(db.iterdump()) == before
+        from awm_adm.capacity.artifacts import migrate_snapshots
+
+        migrate_snapshots(db)
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 20
+        assert {t: list(map(tuple, db.execute(f'SELECT * FROM "{t}"'))) for t in tables} == before
     assert rt.store.snapshot(key) == snapshot
+
+
+def test_fact_growth_uses_captured_policy_and_lowering_preserves_existing_facts(app_runtime):
+    from awm_adm.capacity.policy import CapacityPolicy
+    from awm_adm.capacity.usage import model_usage
+    from awm_adm.runtime.protocol import RuntimeFault
+
+    rt = app_runtime
+    key = rt.create("Fact growth policy")["id"]
+    install(rt, key, projection=catalog())
+    # The startup projection field is deliberately smaller than the captured policy.
+    rt.config = rt.config.model_copy(
+        update={"sources": rt.config.sources.model_copy(update={"projection_facts": 1})}
+    )
+    rt.settings._apply(rt.settings.values.model_copy(update={"capacity": CapacityPolicy(facts=3)}))
+    assert project(rt, key, ingest(rt, key, [fact(i) for i in range(3)]))["status"] == "accepted"
+    assert model_usage(rt.store, key)["counts"]["facts"] == 3
+    rt.settings._apply(rt.settings.values.model_copy(update={"capacity": CapacityPolicy(facts=1)}))
+    rt.store.change(key, rt.store.info(key)["policy_epoch"], mode="forward")
+    assert project(rt, key, ingest(rt, key, [fact(2, 15)], item="same-address"))["status"] == "accepted"
+    assert ask(rt, key, 2)["result"]["value"]["value"] == 15
+    assert model_usage(rt.store, key)["counts"]["facts"] == 3
+    # A new independent import gets no exemption from a source model's counts.
+    snapshot = rt.store.snapshot(key)
+    with pytest.raises(RuntimeFault) as error:
+        rt.create("Over-cap independent copy", snapshot=snapshot)
+    assert getattr(error.value, "code", None) == "capacity_exceeded"

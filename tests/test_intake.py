@@ -253,10 +253,17 @@ def test_managed_local_compute_caps_cannot_grow_with_operator_defaults(rig):
     reply(rt, {"claims": [{**fact(10), "start_byte": 0, "end_byte": len(TEXT.encode())}]})
     ticks(rt, key, uid, lambda t: t["execution"]["steps"][0]["status"] == "accepted")
     episode = rt.sources.history(key)["episodes"][0]
-    assert episode["work_reserved"] == 2000000
+    assert episode["work_reserved"] == 100000000
     feed = rt.sources.feeds.overview(key)["feeds"][0]
-    assert feed["reserved"]["work"] == 3000000
-    assert rt.sources.history(key)["jobs"][0]["work_reserved"] == 1000000
+    assert feed["reserved"]["work"] == 100000000
+    job = rt.sources.history(key)["jobs"][0]
+    assert job["work_reserved"] == 100000000
+    assert job["local_maintenance"] == episode["local_maintenance"]
+    from awm_adm.capacity.maintenance import Maintenance
+
+    shared = Maintenance(rt.store).get(episode["local_maintenance"]["id"])
+    assert 0 < shared["used_work"] < shared["max_work"] == 100000000
+    assert shared["max_ms"] == 900000
 
 
 def test_local_queue_push_needs_no_credential_and_keeps_scope_checks(rig):

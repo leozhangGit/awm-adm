@@ -116,6 +116,8 @@ class Teaching:
             "llm_limits": work["llm_limits"],
             "catalog_predicate_limit": work.get("catalog_predicate_limit", 65_536),
             "episode_policy": work["episode_policy"],
+            "capacity_policy": work.get("capacity_policy"),
+            "local_maintenance": work.get("local_maintenance"),
             "deadline_ms": work["deadline_ms"],
             "ask_gap": None,
             "specification": None,
@@ -147,17 +149,24 @@ class Teaching:
                 self.save(db, task)
 
     def compute(self, key, work, operation, **extra):
+        from ..capacity.maintenance import limits as local_limits
+
         meta = self.rt.language.vocabulary(key)
         return self.rt.language._compute(
             key,
             work["context"]["revision_id"],
             meta["vocabulary"],
             operation,
-            limits={
-                **self.rt.limits(),
-                "max_work": min(1000000, self.rt.limits()["max_work"]),
-                "max_duration_ms": min(5000, self.rt.limits()["max_duration_ms"]),
-            },
+            catalog_utterance=work["text"] if "text" in work else work.get("objective", ""),
+            limits=local_limits(
+                self.rt,
+                work,
+                legacy={
+                    **self.rt.limits(),
+                    "max_work": min(1000000, self.rt.limits()["max_work"]),
+                    "max_duration_ms": min(5000, self.rt.limits()["max_duration_ms"]),
+                },
+            ),
             **extra,
         )
 
@@ -342,6 +351,7 @@ class Teaching:
                 "ask_gap": task["ask_gap"],
                 "source_queue": task.get("source_queue", False),
                 "plan": plan,
+                "vocabulary_profile": checked.get("vocabulary_profile"),
                 "interface_review": headers(plan),
                 "children": [
                     {
@@ -349,6 +359,11 @@ class Teaching:
                         **child,
                         "acquisition_contract": contract,
                         "preserve_declarations": checked["preserve_declarations"][i],
+                        **(
+                            {"preservation_profile": checked["preservation_profile"]}
+                            if checked.get("preservation_profile")
+                            else {}
+                        ),
                         "reaffirm_declarations": checked["reaffirm_declarations"][i],
                         "depends_on": [
                             task["id"] + f"-child-{parent + 1}" for parent in checked["dependencies"][i]

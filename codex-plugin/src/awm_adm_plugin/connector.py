@@ -69,6 +69,8 @@ class Connector:
                     and (operation is None or operation.get("status") in {"received", "running"}),
                 }
             model = self.bound(state)
+            from .journal import history
+
             return {
                 "state": "ready",
                 "summary": "Project model connected.",
@@ -77,7 +79,7 @@ class Connector:
                 "model": self.view(model),
                 "work": [
                     {"work_id": k, "kind": v["kind"], "status": v.get("status", "pending")}
-                    for k, v in list(state["work"].items())[-20:]
+                    for k, v in reversed(history(state["work"])["items"])
                 ],
                 "work_count": len(state["work"]),
             }

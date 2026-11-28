@@ -12,7 +12,7 @@ Independent ownership, the learning/serving separation, forward/backward conflic
 
 **[Explore AWM-ADM on concourses.net](https://concourses.net/awm-adm.html)** for the motivation, architecture and examples.
 
-**Release: 0.4.0 · MIT license · Supported Docker target: Linux ARM64**
+**Release: 0.5.0 · MIT license · Supported Docker target: Linux ARM64**
 
 ## The idea behind AWM-ADM
 
@@ -64,7 +64,7 @@ For a trusted application in a separate container, use the opt-in [private Docke
 4. Open **Ask** to use accepted knowledge. Missing evidence stays unknown. Ask does not teach implicitly.
 5. Search **Model & evidence**, review **History**, or use **Settings** for mode changes and snapshots.
 
-The main **Settings** page, below Operations, controls shared provider token/timeout limits and the temporal predicate cap. Changes persist without a restart and apply to new work. See [service settings](docs/SETTINGS.md).
+The main **Settings** page, below Operations, controls shared provider token/timeout limits, accumulated model capacities and retained-storage budgets. Changes persist without a restart and apply to new work. See [service settings](docs/SETTINGS.md).
 
 The [teaching example](examples/teaching/README.md) supplies a small equipment rule and dated history. See the [console guide](docs/CONSOLE.md) and [connection guide](docs/CONNECTION.md).
 
@@ -89,11 +89,17 @@ System timezone: Docker setup captures the host default automatically; native ex
 
 ## Scope and guarantees
 
-0.4.0 is a single-owner, single-host service with loopback console publication, optional trusted container clients and a bounded finite model language. Local acceptance checks enforce representation, independent owner requirements and configured admission rules. They do not establish that supplied premises are externally true. LLM interpretation and explanations remain fallible.
+0.5.0 is a single-owner, single-host service with loopback console publication, optional trusted container clients and a bounded finite model language. Local acceptance checks enforce representation, independent owner requirements and configured admission rules. They do not establish that supplied premises are externally true. LLM interpretation and explanations remain fallible.
 
 Lean kernel checking and exhaustive finite correspondence are reported separately. The interpreter and translator remain trusted code. Unknown provider usage stays reserved, and uncertain dispatched calls are not retried automatically. Finite execution limits bound each task; they do not guarantee that a requested capability can be learned.
 
 Cluster reasoning, federation, Byzantine coordination, public internet hosting, multiple administrators, physical action execution, pull connectors, general PDFs/OCR and unrestricted theorem proving are outside this release. See [release scope](docs/RELEASE.md) and [security boundary](SECURITY.md).
+
+## Model capacity and portable storage
+
+Accepted knowledge uses per-model immutable artifacts and exact revision/support references, sharing unchanged bytes across history. Indexed, revision-bound pages keep inspection and provider context bounded independently of accumulated knowledge. Full local validation still covers the complete affected theory and preserved dependency closure.
+
+Snapshot import/export and independent copies use durable streamed transfers. Settings exposes the verified capacity profile; Operations shows retained transfers and storage. Active work is bounded separately from retained history. [Capacity contracts](docs/CAPACITY.md) explain counts, bytes, maintenance budgets, recovery and verification limits.
 
 ## Documentation and development
 
@@ -103,7 +109,7 @@ Cluster reasoning, federation, Byzantine coordination, public internet hosting, 
 - [Contributing and local checks](CONTRIBUTING.md)
 - [Testing and assurance boundaries](docs/TESTING.md)
 
-The repository builds and tests on its own. It does not import a parent project or require private development history. The public API uses `/api/v1`. URL versioning is independent of the **AWM-ADM 0.4.0** product version and the existing schema/profile and snapshot format identifiers.
+The repository builds and tests on its own. It does not import a parent project or require private development history. The public API uses `/api/v1`. URL versioning is independent of the **AWM-ADM 0.5.0** product version and the existing schema/profile and snapshot format identifiers.
 
 ## Foundation and license
 

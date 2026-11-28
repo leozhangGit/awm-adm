@@ -1,6 +1,6 @@
 # Application API
 
-The service exposes model, learning, source, connection and conversational resources under `/api/v1` within AWM-ADM 0.4.0. See [local workspace access](LOCAL_ACCESS.md), [connection and usage](CONNECTION.md), [conversations](CONVERSATIONS.md) and [OpenAPI](../contracts/openapi.json).
+The service exposes model, learning, source, connection and conversational resources under `/api/v1` within AWM-ADM 0.5.0. See [local workspace access](LOCAL_ACCESS.md), [connection and usage](CONNECTION.md), [conversations](CONVERSATIONS.md) and [OpenAPI](../contracts/openapi.json).
 
 Native integrations in separate containers can use an explicitly configured [trusted Docker client network](TRUSTED_CLIENTS.md), for example `http://awm-adm:9527/api/v1`. The same routes, workspace authority and revision/idempotency contracts apply; no alternate endpoint or authentication bypass is needed. Default installations reject this address until both the Host and private peer network are configured.
 
@@ -38,7 +38,7 @@ For a generated field length/count violation, an issue also includes `actual_len
 
 Successful historical Ask outcomes include additive `value_metadata` with `unit` (exact checked string or null when unavailable) and `query_scope` (a point with `effective_at`, or an interval with inclusive `effective_from` and exclusive `effective_to`). Compact/fallback answers and narration use the same bound metadata. Null or absent legacy metadata does not mean unitless. Unsuccessful/unknown answers do not gain successful-value metadata. This presentation projection does not change the authoritative result, query/result digests or stored model/snapshot profiles; see [Ask](ASK.md).
 
-URL versioning remains `/api/v1` with no v2/v3 aliases; owned operational schema is 19. Core encodings remain compatible. Snapshots containing typed temporal evidence use the [required-feature service envelope](TEMPORAL_EVIDENCE.md); legacy-only snapshots retain their existing transport. Public health paths remain `/health/live` and `/health/ready`. See [Connection](CONNECTION.md), [Conversations](CONVERSATIONS.md) and [History](HISTORY.md).
+URL versioning remains `/api/v1` with no v2/v3 aliases; owned operational schema is 20. Core encodings remain compatible. Snapshots containing typed temporal evidence use the [required-feature service envelope](TEMPORAL_EVIDENCE.md); legacy-only snapshots retain their existing transport. Public health paths remain `/health/live` and `/health/ready`. See [Connection](CONNECTION.md), [Conversations](CONVERSATIONS.md) and [History](HISTORY.md).
 
 ## Open the local workspace
 
@@ -91,7 +91,7 @@ Failed creations retain safe diagnostics, including `resource_exhausted` with `d
 | `POST /adms/{adm}/archive` | Owner `{expected_epoch}`; fence active requests and reject new work; preserve data. |
 | `POST /adms/{adm}/snapshot-exports` | Owner idempotent export operation pinned to the accepted revision at receipt. |
 
-A snapshot transport is `{manifest: BASE64, files: {ARTIFACT_PATH: BASE64}}`, carrying exact core snapshot bytes. Exports return this object under `result.snapshot`; place it in a create/import body to clone independently. A public JSON body is limited to **2 MiB**, including base64. Exports are checked and limited so their package fits this import envelope with bounded metadata. This API profile does not claim the core library's larger archive limit, file uploads or streaming archives. The [engine API](ENGINE.md) remains available for larger library-only packages.
+A snapshot transport is `{manifest: BASE64, files: {ARTIFACT_PATH: BASE64}}`, carrying exact core snapshot bytes. Exports return this object under `result.snapshot`; place it in a create/import body to clone independently. A public JSON body is limited to **2 MiB**, including base64. Exports are checked and limited so their package fits this import envelope with bounded metadata. Larger models use the streamed snapshot-transfer routes described below; this legacy JSON path retains its small-response contract.
 
 Imports recheck finite content, evidence closure, typed state and the actual owner policy. They do not import proof status or operational authority. Exports preserve the source ADM identity as provenance and exclude requests, credentials, attempts, consumers and jobs. Neither operation is an operational backup.
 
@@ -145,7 +145,7 @@ The resource includes both `pinned_context` and `current_context`. Historical re
 
 `POST /requests/{id}/cancel` is idempotent and fences queued/running attempts before stopping their child. Completed outcomes remain unchanged. `POST /requests/{id}/retry` deliberately retries an inconclusive/failed/needs-input local request with a fresh attempt, preserving its most recently pinned revision and original query meaning. A changed owner epoch requires a new request. Restart and expiry reclaim a running attempt as `inconclusive`, retain its attempt record and produce an event; they do not automatically repeat it. Queued requests resume normally after restart. No cancelled, expired or old-generation attempt can publish.
 
-List requests with `after` and `limit` (1–100). Lists return bounded request summaries (without result payloads) and an optional `next_cursor`; retrieve an individual request for its result and attempt history. Requests, attempts, operations and revisions have finite retention caps and SQLite/storage limits. Hitting a cap rejects additional work explicitly; automatic request deletion or idempotency expiry is not implemented. Retained-attempt capacity is four times the configured request-count limit, shared by the ADM.
+List requests with `after` and `limit` (1–100). Lists return bounded request summaries (without result payloads) and an optional `next_cursor`; retrieve an individual request for its result and attempt history. Active requests use bounded queue occupancy; retained requests, attempts, operations and revisions use disk capacity. Completed history does not fill active queue slots. Exhaustion rejects new growth explicitly; automatic request deletion or idempotency expiry is not implemented.
 
 ## Durable events and independent consumers
 
@@ -229,3 +229,24 @@ Source-job and feed creation accept optional `catalog_predicates` (1–256 uniqu
 ### Unchanged-rule teaching
 
 The existing Teach endpoint also supports [checked reaffirmation](REAFFIRMATION.md). A clear request to retain an accepted rule can produce a local reuse child with no acquisition call. `teaching.summary.reaffirmed` retains its selected symbols, objective/publication IDs and unchanged-definition result; ordinary `teaching.admissions` retains revision-bound receipts. New endorsement evidence can advance support and revision while the theory stays unchanged. Historical evidence is not relabeled.
+
+## Bounded model access and snapshot transfers
+
+Existing small-model paths and response shapes remain compatible. An oversized whole-object read returns `representation_required`; it never returns silently truncated knowledge. Paged registries/artifacts bind their model and immutable revision or registry generation, return exact totals and completion metadata, and accept at most 100 items per page within a 512 KiB response allowance. A changed cursor binding returns `stale_cursor`. Missing indexes return `index_pending` rather than an empty collection. See [capacity](CAPACITY.md) and the generated OpenAPI for individual routes and parameters.
+
+`GET /api/v1/adms/{adm}/capacity` reports pinned indexed counts, measured storage, reserved future bytes, policy and measurement time. It performs no provider work. `GET /api/v1/settings` includes additive `values.capacity` and `capacity_bounds`; older settings clients retain current capacity values when omitting the new field.
+
+| Snapshot route | Behavior |
+| --- | --- |
+| `POST /api/v1/snapshot-transfers` | Create an idempotent import or revision-pinned export; return retained status. |
+| `GET /api/v1/snapshot-transfers?page=0&limit=20` | Page retained transfers, at most 100 per page. |
+| `GET /api/v1/snapshot-transfers/{id}` | Read progress, completion or safe failure diagnostics. |
+| `PUT /api/v1/snapshot-transfers/{id}/bytes?offset=N` | Upload at most 1 MiB of `application/octet-stream`; an identical acknowledged chunk is idempotent. |
+| `POST /api/v1/snapshot-transfers/{id}/complete` | Finish upload and queue full local validation. |
+| `GET /api/v1/snapshot-transfers/{id}/bytes?offset=N` | Read a bounded export chunk with total size and digest. |
+| `GET /api/v1/snapshot-transfers/{id}/download` | Stream a completed portable export with length and ETag. |
+| `DELETE /api/v1/snapshot-transfers/{id}` | Cancel unfinished work or release retained staging; preserve a completed imported model. |
+
+Import input supplies `idempotency_key`, `kind: "import"`, `name` and exact `bytes`; `digest` is optional. The actual archive hash, artifact digests, full closure, model semantics and requirements are always checked. Export supplies `idempotency_key`, `kind: "export"`, `adm_id` and `revision_id`. Upload completion is not acceptance. Poll to a terminal status and use the returned independent model identity. No transport uncertainty triggers an automatic resubmission.
+
+Binary uploads retain the same Host/peer/origin protection as JSON APIs. Only the exact snapshot chunk route accepts binary content; ordinary metadata remains bounded JSON. Internal database paths, snapshot handles and output capabilities are never public request fields.

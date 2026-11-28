@@ -1,9 +1,10 @@
 """Bounded descriptions of checked publication differences, never provider claims."""
 
 import json
+from collections.abc import Mapping
 
 from ..engine.artifacts import digest
-from ..engine.data import encode
+from ..engine.data import encode, thaw
 
 LIMIT = 32
 BYTE_LIMIT = 12000
@@ -12,11 +13,11 @@ BYTE_LIMIT = 12000
 def expression(value, depth=0, remaining=None):
     remaining = [128] if remaining is None else remaining
     remaining[0] -= 1
-    if remaining[0] < 0 or depth > 6 or not isinstance(value, dict):
+    if remaining[0] < 0 or depth > 6 or not isinstance(value, Mapping):
         return "[structured expression]"
     op = value.get("op")
     if op == "literal":
-        return clipped(json.dumps(value.get("value"), ensure_ascii=False))
+        return clipped(json.dumps(thaw(value.get("value")), ensure_ascii=False))
     if op == "var":
         return value["name"]
     if op == "call":
@@ -39,7 +40,7 @@ def expression(value, depth=0, remaining=None):
         "and": " and ",
         "or": " or ",
     }
-    if isinstance(args, list) and args and op in operators:
+    if isinstance(args, (list, tuple)) and args and op in operators:
         return "(" + operators[op].join(expression(a, depth + 1, remaining) for a in args) + ")"
     return "[structured expression]"
 
@@ -93,7 +94,7 @@ def description(body, fact=None):
     # Do not turn a shortened or structurally unsupported rendering into exact meaning.
     raw = encode(body)
     return {
-        "definition": body if len(raw) <= 2048 else None,
+        "definition": thaw(body) if len(raw) <= 2048 else None,
         "definition_complete": len(raw) <= 2048,
         "text": text[:480],
         "abbreviated": len(text) > 480
@@ -107,7 +108,7 @@ def description(body, fact=None):
 
 def publication_effects(current, instance, budget, *, before_facts=None, after_facts=None):
     before, after = current["model"].index, instance._model.index
-    old, new = current["model"].document()["declarations"], instance._model.document()["declarations"]
+    old, new = current["model"].declarations_view, instance._model.declarations_view
     changed = sorted(s for s in after if before.get(s) != after[s])
     support_changed = sorted(s for s in after if current["support"].get(s) != instance._support[s])
     removed = sorted(set(before) - set(after))
@@ -190,6 +191,22 @@ def publication_effects(current, instance, budget, *, before_facts=None, after_f
         "after_theory": instance._model.version,
         "mode": instance.info()["mode"],
     }
+    if len(encode(effects)) > 262144:
+        # Full exact differences remain derivable from immutable publication
+        # revisions. Keep IPC/chat records bounded and explicitly incomplete.
+        counts = {k: len(v) for k, v in effects.items() if k != "change_report"}
+        effects = {
+            **{
+                k: (dict(list(v.items())[:32]) if isinstance(v, dict) else v[:32])
+                for k, v in effects.items()
+                if k != "change_report"
+            },
+            "profile": "adm-publication-effects/2",
+            "complete": False,
+            "counts": counts,
+            "change_report": effects["change_report"],
+            "representation": "revision_diff_pages",
+        }
     return effects
 
 

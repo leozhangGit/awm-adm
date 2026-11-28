@@ -68,8 +68,8 @@
           "type": "integer"
         },
         "max_work": {
-          "default": 60000000,
-          "maximum": 1000000000,
+          "default": 2000000000,
+          "maximum": 1000000000000,
           "minimum": 1,
           "title": "Max Work",
           "type": "integer"

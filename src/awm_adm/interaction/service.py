@@ -52,11 +52,9 @@ class Interactions:
             profile = capture(self.rt.settings.call, 2 if channel == "ask" else MAX_TEACH_CALLS)
             uid, cid = str(uuid4()), str(uuid4())
             with self.store.db(key) as db, self.store.transaction(db):
-                if (
-                    db.execute("SELECT count(*) FROM direct_interactions").fetchone()[0]
-                    >= self.store.limits.queue_items_per_adm
-                ):
-                    fault("resource_exhausted", "The model's retained interaction storage is full")
+                from ..capacity.queues import check
+
+                check(self.store, db, len(dumps(body)) + 4096)
                 selected, prior, question, result_links = [], None, None, []
                 if body["reply_to"]:
                     prior = db.execute(
@@ -137,10 +135,16 @@ class Interactions:
                     "deadline_ms": self.s.now() + profile["aggregate"]["max_duration_ms"],
                     "llm_limits": profile,
                     "catalog_predicate_limit": self.rt.settings.values.catalog_predicate_limit,
+                    "capacity_policy": self.rt.settings.values.capacity.captured(),
                     "episode_policy": self.rt.config.learning.episode.model_dump(),
                     "depth": question["depth"] + 1 if question else 0,
                     "links": [],
                 }
+                from ..capacity.maintenance import capture as capture_local
+                from ..capacity.policy import MAINTENANCE_SECONDS
+
+                work["local_maintenance"] = capture_local(uid, key, context, self.rt.settings.values.capacity)
+                work["deadline_ms"] += MAINTENANCE_SECONDS * 1000
                 if work["depth"] >= 4:
                     fault("needs_specification", "Please restate the full request with the missing details")
                 if channel == "teach":

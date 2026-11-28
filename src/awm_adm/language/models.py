@@ -12,6 +12,17 @@ Alias = Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[A-Za-z][A
 
 
 class Vocabulary(ClosedModel):
+    aliases: dict[Alias, list[str]] = Field(default_factory=dict, max_length=65_536)
+    parameter_units: dict[str, dict[str, str]] = Field(default_factory=dict, max_length=65_536)
+    parameter_roles: dict[str, dict[str, Literal["value", "entity", "time"]]] = Field(
+        default_factory=dict, max_length=65_536
+    )
+    value_aliases: dict[str, dict[str, dict[str, JsonValue]]] = Field(default_factory=dict, max_length=65_536)
+
+
+class VocabularyBatch(Vocabulary):
+    """One provider-authored batch; independent of accumulated vocabulary capacity."""
+
     aliases: dict[Alias, list[str]] = Field(default_factory=dict, max_length=128)
     parameter_units: dict[str, dict[str, str]] = Field(default_factory=dict, max_length=128)
     parameter_roles: dict[str, dict[str, Literal["value", "entity", "time"]]] = Field(

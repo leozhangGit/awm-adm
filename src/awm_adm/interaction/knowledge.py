@@ -1,8 +1,7 @@
 """Search accepted artifacts without asking users to select an owner epoch."""
 
-from ..engine.data import read_json, thaw
 from ..learning.service import fault, fingerprint
-from ..runtime.protocol import unpack
+from ..runtime.protocol import dumps, loads
 from ..teaching.review import carrier
 
 
@@ -120,101 +119,114 @@ def evidence_view(value, artifacts):
         return {"name": value["origin"], "description": value["scope"], "excerpt": ""}
 
 
-def search(runtime, key, *, query="", kind=None, after=0, limit=20, revision=None):
-    saved = runtime.store.revision(key)
-    if revision and revision != saved["revision_id"]:
-        fault("stale_context", "The accepted model changed. Search again to see its current knowledge")
-    package = unpack(saved["snapshot"])
-    manifest = thaw(read_json(package.manifest))
-    records = []
-    artifacts = {e["digest"]: thaw(read_json(package.files[e["path"]])) for e in manifest["files"]}
-    origins = {v["declaration"]: v for v in artifacts.values() if v.get("artifact_kind") == "origin"}
-    evidence = {
-        eid: evidence_view(v, artifacts)
-        for eid, v in artifacts.items()
-        if v.get("artifact_kind") == "evidence"
-    }
-    for entry in manifest["files"]:
-        if entry["role"] not in {"declaration", "evidence"}:
-            continue
-        value = artifacts[entry["digest"]]
-        if entry["role"] == "declaration":
-            d = value["declaration"]
-            row = {
-                "id": entry["digest"],
-                "name": value["symbol"],
-                "kind": d["kind"],
-                "category": "declaration",
-                "description": describe(d),
-                "definition": d,
-                "evidence": [
-                    {
-                        "id": eid,
-                        "source": evidence[eid]["name"],
-                        "kind": artifacts[eid]["evidence_kind"],
-                        "description": evidence[eid]["description"],
-                        **(
-                            {"teaching_intent": evidence[eid]["teaching_intent"]}
-                            if "teaching_intent" in evidence[eid]
-                            else {}
-                        ),
-                    }
-                    for eid in origins.get(entry["digest"], {}).get("evidence", [])
-                ],
-            }
-            for eid in origins.get(entry["digest"], {}).get("evidence", []):
-                if (
-                    isinstance(artifacts[eid].get("content"), dict)
-                    and artifacts[eid]["content"].get("profile") == "awm-adm-projected-fact/1"
-                ):
-                    row.update(label=evidence[eid]["name"], description=evidence[eid]["description"])
-                    break
-            if any(
+class EvidenceViews:
+    def __init__(self, artifacts):
+        self.artifacts = artifacts
+
+    def __getitem__(self, key):
+        return evidence_view(self.artifacts[key], self.artifacts)
+
+
+def record(entry, artifacts, origin=None):
+    value = artifacts[entry["digest"]]
+    evidence = EvidenceViews(artifacts)
+    if entry["role"] == "declaration":
+        d = value["declaration"]
+        row = {
+            "id": entry["digest"],
+            "name": value["symbol"],
+            "kind": d["kind"],
+            "category": "declaration",
+            "description": describe(d),
+            "definition": d,
+            "evidence": [
+                {
+                    "id": eid,
+                    "source": evidence[eid]["name"],
+                    "kind": artifacts[eid]["evidence_kind"],
+                    "description": evidence[eid]["description"],
+                    **(
+                        {"teaching_intent": evidence[eid]["teaching_intent"]}
+                        if "teaching_intent" in evidence[eid]
+                        else {}
+                    ),
+                }
+                for eid in (origin or {}).get("evidence", [])
+            ],
+        }
+        for eid in (origin or {}).get("evidence", []):
+            if (
                 isinstance(artifacts[eid].get("content"), dict)
-                and artifacts[eid]["content"].get("profile") == "awm-adm-source-dispute/1"
-                for eid in origins.get(entry["digest"], {}).get("evidence", [])
+                and artifacts[eid]["content"].get("profile") == "awm-adm-projected-fact/1"
             ):
-                row["description"] += (
-                    " Current source support is on hold; this declaration cannot establish an answer until checked replacement evidence is accepted."
-                )
-        else:
-            row = {
-                "id": entry["digest"],
-                "name": evidence[entry["digest"]]["name"],
-                "kind": value["evidence_kind"],
-                "category": "evidence",
-                "description": evidence[entry["digest"]]["description"],
-                "excerpt": evidence[entry["digest"]]["excerpt"],
-                **(
-                    {"teaching_intent": evidence[entry["digest"]]["teaching_intent"]}
-                    if "teaching_intent" in evidence[entry["digest"]]
-                    else {}
-                ),
-            }
-        if kind and kind not in {row["kind"], row["category"]}:
-            continue
-        if (
-            query.casefold()
-            not in (
-                row["name"]
-                + " "
-                + row.get("label", "")
-                + " "
-                + row["kind"]
-                + " "
-                + row["description"]
-                + " "
-                + row.get("excerpt", "")
-            ).casefold()
+                row.update(label=evidence[eid]["name"], description=evidence[eid]["description"])
+                break
+        if any(
+            isinstance(artifacts[eid].get("content"), dict)
+            and artifacts[eid]["content"].get("profile") == "awm-adm-source-dispute/1"
+            for eid in (origin or {}).get("evidence", [])
         ):
-            continue
-        records.append(row)
-    records.sort(key=lambda r: (r["category"], r["name"], r["id"]))
-    return {
-        "revision_id": saved["revision_id"],
-        "context": saved["context"],
-        "query_digest": fingerprint({"query": query, "kind": kind}),
-        "total": len(records),
-        "items": records[after : after + limit],
-        "next_cursor": after + limit if after + limit < len(records) else None,
-    }
+            row["description"] += (
+                " Current source support is on hold; this declaration cannot establish an answer until checked replacement evidence is accepted."
+            )
+    else:
+        row = {
+            "id": entry["digest"],
+            "name": evidence[entry["digest"]]["name"],
+            "kind": value["evidence_kind"],
+            "category": "evidence",
+            "description": evidence[entry["digest"]]["description"],
+            "excerpt": evidence[entry["digest"]]["excerpt"],
+            **(
+                {"teaching_intent": evidence[entry["digest"]]["teaching_intent"]}
+                if "teaching_intent" in evidence[entry["digest"]]
+                else {}
+            ),
+        }
+    return row
+
+
+def search(runtime, key, *, query="", kind=None, after=0, limit=20, revision=None):
+    from ..capacity.views import PAGE_BYTES
+
+    with runtime.store.artifact_view(key) as view:
+        if revision and revision != view.revision:
+            fault("stale_context", "The accepted model changed. Search again to see its current knowledge")
+        where = "manifest=? AND (? IS NULL OR kind=? OR category=?) AND instr(search_text,?)>0"
+        args = (view.manifest, kind, kind, kind, query.casefold())
+        total = view.db.execute(f"SELECT count(*) FROM model_search WHERE {where}", args).fetchone()[0]
+        records = view.db.execute(
+            f"SELECT digest,body FROM model_search WHERE {where} ORDER BY category,name,digest LIMIT ? OFFSET ?",
+            (*args, limit, after),
+        )
+        items, size = [], 0
+        for item in records:
+            from ..engine.artifacts import digest
+
+            payload = view.db.execute(
+                "SELECT body FROM model_search_payloads WHERE digest=?", (item["body"],)
+            ).fetchone()
+            if payload is None or digest(payload[0]) != item["body"]:
+                fault("index_pending", "Accepted knowledge search record needs checked reconstruction")
+            row = loads(payload[0])
+            charge = len(payload[0])
+            if items and size + charge > PAGE_BYTES:
+                break
+            if charge > PAGE_BYTES:
+                row = {k: row[k] for k in ("id", "name", "kind", "category")}
+                row.update(
+                    detail_required=True, description="Open the exact record to inspect its full content."
+                )
+                charge = len(dumps(row))
+            size += charge
+            items.append(row)
+        next_offset = after + len(items)
+        return {
+            "revision_id": view.revision,
+            "context": view.context,
+            "query_digest": fingerprint({"query": query, "kind": kind}),
+            "total": total,
+            "items": items,
+            "next_cursor": next_offset if next_offset < total else None,
+            "complete": next_offset >= total,
+        }

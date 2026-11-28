@@ -1,6 +1,6 @@
 # Documentation
 
-AWM-ADM 0.4.0 is a single-owner service. Start with the [repository README](../README.md) and [installation guide](INSTALLATION.md).
+AWM-ADM 0.5.0 is a single-owner service. Start with the [repository README](../README.md) and [installation guide](INSTALLATION.md).
 
 For the motivation and conceptual architecture, read [Explore AWM-ADM](https://concourses.net/awm-adm.html). The [foundation reference](REFERENCES.md) separates AWM's method from our ADM design choices and implementation guarantees. All build and operating instructions are contained in this repository.
 
@@ -49,4 +49,4 @@ For the motivation and conceptual architecture, read [Explore AWM-ADM](https://c
 - [Testing](TESTING.md), [contributing](../CONTRIBUTING.md), [security](../SECURITY.md)
 - [Release scope](RELEASE.md), [references](REFERENCES.md), [third-party notices](../THIRD_PARTY_NOTICES.md)
 
-Versioned routes, storage schemas and serialized profiles are compatibility identifiers, not separate installed products. All guides describe the same AWM-ADM 0.4.0 release.
+Versioned routes, storage schemas and serialized profiles are compatibility identifiers, not separate installed products. All guides describe the same AWM-ADM 0.5.0 release.

@@ -44,7 +44,7 @@ class LearningService:
     def __init__(self, runtime, *, start=True):
         self.runtime, self.store = runtime, runtime.store
         self.config = runtime.config
-        self.supervisor = Supervisor(self.config.runtime.background_processes)
+        self.supervisor = Supervisor(self.config.runtime.background_processes, store=self.store)
         self.stop_event = threading.Event()
         self.wake = threading.Event()
         self.thread = None
@@ -131,8 +131,6 @@ class LearningService:
                 if old["digest"] != digest or (key is not None and old["id"] != key):
                     fault("conflict", "Idempotency key has different configuration")
                 return self._connection(old)
-            if db.execute("SELECT count(*) FROM connections").fetchone()[0] >= 1000:
-                fault("quota_exceeded", "Retained connection allowance exhausted")
             version = 1
             if key:
                 current = self.connection(key)
@@ -149,7 +147,7 @@ class LearningService:
         self.wake.set()
         return self.connection(key)
 
-    def synchronize(self, public_key, acknowledgments, deletion_acknowledgments=()):
+    def synchronize(self, public_key, acknowledgments, deletion_acknowledgments=(), storage=None):
         if (
             set(public_key) != {"key_id", "algorithm", "spki"}
             or public_key["algorithm"] != "RSA-OAEP-256"
@@ -170,9 +168,12 @@ class LearningService:
             rows = db.execute(
                 "SELECT * FROM connections WHERE status='pending' ORDER BY seq LIMIT 1"
             ).fetchall()
+        from ..capacity.gateway import synchronize as synchronize_capacity
+
         return {
             "connections": [self._connection(r, private=True) for r in rows],
             "deletions": self.runtime.lifecycle.gateway_cleanup(deletion_acknowledgments),
+            "storage": synchronize_capacity(self.store, self.runtime.settings.values.capacity, storage),
         }
 
     def _caps(self, body, parent=None):
@@ -192,6 +193,7 @@ class LearningService:
 
     def create(self, key, body, *, parent_task=None):
         body = request_body(EpisodeInput, body, ("call_limits", "limits"))
+        explicit_duration = "max_duration_ms" in body["limits"]
         if body.get("allowance_id") is None:
             body.pop("allowance_id", None)
         with self.store.lock:
@@ -224,6 +226,9 @@ class LearningService:
             ep = {
                 "id": uid(),
                 "llm_policy": POLICY,
+                "capacity_policy": (parent or {}).get("capacity_policy")
+                or self.runtime.settings.values.capacity.captured(),
+                "local_maintenance": (parent or {}).get("local_maintenance"),
                 "adm_id": key,
                 "body": body,
                 "status": "queued",
@@ -242,7 +247,23 @@ class LearningService:
                 "generation": self.store.generation,
                 "authority_generation": self.settings()["generation"],
             }
+            if parent is None:
+                from ..capacity.maintenance import capture
+                from ..capacity.policy import MAINTENANCE_SECONDS, MAINTENANCE_WORK
+
+                ep["local_maintenance"] = capture(
+                    ep["id"],
+                    key,
+                    self.store.revision(key, include_snapshot=False)["context"],
+                    self.runtime.settings.values.capacity,
+                    max_work=min(MAINTENANCE_WORK, body["limits"]["max_work"]),
+                    max_ms=min(MAINTENANCE_SECONDS * 1000, body["limits"]["max_duration_ms"]),
+                )
+                if not explicit_duration:
+                    ep["deadline"] += MAINTENANCE_SECONDS
             if parent_task:
+                if ep["local_maintenance"]:
+                    ep["deadline"] = parent["deadline_ms"] / 1000
                 from ..teaching.intent import capture as capture_intent
 
                 owner = self.runtime.conversations.teaching.get(key, parent_task)
@@ -253,14 +274,9 @@ class LearningService:
                 if child["kind"] == "reaffirmation":
                     ep["reaffirmation"] = child["reaffirm_declarations"]
             with self.store.db(key) as db, self.store.transaction(db):
-                count, size = db.execute(
-                    "SELECT count(*),COALESCE(sum(length(data)),0) FROM episodes"
-                ).fetchone()
-                if (
-                    count >= self.config.runtime.queue_items_per_adm
-                    or size + len(raw) > self.config.runtime.queue_bytes_per_adm
-                ):
-                    fault("quota_exceeded", "Learning history allowance exhausted")
+                from ..capacity.queues import check
+
+                check(self.store, db, len(dumps(ep)))
                 for request in body["request_ids"]:
                     row = db.execute("SELECT * FROM requests WHERE id=?", (request,)).fetchone()
                     if (
@@ -284,8 +300,8 @@ class LearningService:
                     )
                 self.store.capacity(len(raw) + 4096)
                 db.execute(
-                    "INSERT INTO episodes(id,idem,digest,data) VALUES(?,?,?,?)",
-                    (ep["id"], body["idempotency_key"], digest, dumps(ep)),
+                    "INSERT INTO episodes(id,idem,digest,data,queue_status) VALUES(?,?,?,?,?)",
+                    (ep["id"], body["idempotency_key"], digest, dumps(ep), ep["status"]),
                 )
                 self.store.emit(db, key, "episode.queued", ep["id"], context=current)
         self.wake.set()
@@ -343,7 +359,7 @@ class LearningService:
         if len(raw) > self.config.runtime.queue_bytes_per_adm:
             fault("quota_exceeded", "Episode exceeds retained byte allowance")
         self.store.capacity(len(raw))
-        db.execute("UPDATE episodes SET data=? WHERE id=?", (raw, ep["id"]))
+        db.execute("UPDATE episodes SET data=?,queue_status=? WHERE id=?", (raw, ep["status"], ep["id"]))
 
     def _stop(self, key, ep, reason, status="stopped", *, diagnostic=None):
         with self.store.db(key) as db, self.store.transaction(db):
@@ -503,8 +519,13 @@ class LearningService:
                 "expires": None,
             }
             with self.store.db() as db, self.store.transaction(db):
-                if db.execute("SELECT count(*) FROM grants").fetchone()[0] >= 10000:
-                    fault("quota_exceeded", "Retained grant allowance exhausted")
+                if (
+                    db.execute(
+                        "SELECT count(*) FROM grants WHERE status IN ('ready','leased','dispatched')"
+                    ).fetchone()[0]
+                    >= self.store.limits.queue_items_per_adm
+                ):
+                    fault("quota_exceeded", "Active provider queue is full")
                 if body["purpose"] not in {"acquisition", "interpretation", "extraction", "connection_test"}:
                     self._grant_valid(body)
                 self.store.capacity(len(dumps(body)) + 4096)
@@ -824,7 +845,9 @@ class LearningService:
 
             connection = self.connection(body["connection_id"], body["connection_version"])
             context = (
-                context_binding(self.store.revision(body["adm"], body["base_revision"])["context"])
+                context_binding(
+                    self.store.revision(body["adm"], body["base_revision"], include_snapshot=False)["context"]
+                )
                 if body["adm"]
                 else None
             )
@@ -1053,6 +1076,32 @@ class LearningService:
                 self.wake.clear()
 
     def _compute(self, key, ep, operation, extra):
+        from ..capacity.maintenance import limits as local_limits
+
+        if ep.get("local_maintenance"):
+            with self.store.lock:
+                if self._get(key, ep["id"])["status"] in FINAL:
+                    fault("stale_context", "Episode stopped")
+            value = self.supervisor.run(
+                {
+                    "operation": operation,
+                    "limits": local_limits(self.runtime, ep),
+                    "body": ep["body"],
+                    "snapshot": self.store.revision(key, ep["base_revision"], handle=True)["snapshot"],
+                    "draft": ep["draft"],
+                    "feedback": ep["feedback"],
+                    **extra,
+                    "teaching_intent": ep.get("teaching_intent"),
+                    "reaffirmation": ep.get("reaffirmation"),
+                },
+                cancel=self.stop_event,
+                scope=key,
+            )
+            with self.store.lock, self.store.db(key) as db:
+                fresh = self._get(key, ep["id"])
+                fresh["work"] += value["work"]
+                self._save(db, fresh)
+            return value
         with self.store.lock:
             fresh = self._get(key, ep["id"])
             if fresh["status"] in FINAL:
@@ -1076,7 +1125,7 @@ class LearningService:
             "operation": operation,
             "limits": caps,
             "body": ep["body"],
-            "snapshot": self.store.revision(key, ep["base_revision"])["snapshot"],
+            "snapshot": self.store.revision(key, ep["base_revision"], handle=True)["snapshot"],
             "draft": ep["draft"],
             "feedback": ep["feedback"],
             **extra,
@@ -1311,11 +1360,6 @@ class LearningService:
             data = {**value, "kind": "reaffirmation", "approval_revision": None}
             raw = dumps(data)
             with self.store.db(key) as db, self.store.transaction(db):
-                if (
-                    db.execute("SELECT count(*) FROM learning_receipts").fetchone()[0]
-                    >= self.config.runtime.queue_items_per_adm
-                ):
-                    fault("quota_exceeded", "Retained candidate allowance exhausted")
                 self.store.capacity(len(raw) + 4096)
                 db.execute(
                     "INSERT INTO learning_receipts(seq,id,episode,status,data) VALUES(?,?,?,?,?)",
@@ -1475,7 +1519,7 @@ class LearningService:
         with self.store.lock:
             if not self._parent_active(key, ep):
                 return
-            current = self.store.revision(key)
+            current = self.store.revision(key, handle=True)
             data = receipt["data"]
             if ep["body"]["publication"] == "review" and data["approval_revision"] != current["revision_id"]:
                 with self.store.db(key) as db, self.store.transaction(db):
@@ -1519,15 +1563,21 @@ class LearningService:
                     (status, dumps(data), receipt["id"]),
                 )
                 if status == "accepted":
-                    if (
-                        db.execute("SELECT count(*) FROM revisions").fetchone()[0]
-                        >= self.config.runtime.queue_items_per_adm
-                    ):
-                        fault("quota_exceeded", "Retained revision allowance exhausted")
                     context = {**value["context"], "persistence": "sqlite", "background_learning": True}
                     if "source_policy_generation" in current["context"]:
                         context["source_policy_generation"] = current["context"]["source_policy_generation"]
-                    payload, revision = dumps(value["snapshot"]), uid()
+                    from ..capacity.policy import CapacityPolicy
+
+                    captured_capacity = ep.get("capacity_policy")
+                    payload, revision = (
+                        self.store.persist_snapshot(
+                            db,
+                            key,
+                            value["snapshot"],
+                            policy=CapacityPolicy.restore(captured_capacity) if captured_capacity else None,
+                        ),
+                        uid(),
+                    )
                     self.store.capacity(len(payload) + 4096)
                     db.execute(
                         "INSERT INTO revisions(id,context,payload,digest) VALUES(?,?,?,?)",

@@ -23,7 +23,7 @@ def test_public_contract_is_current_and_unambiguous(app_runtime):
     with client(app_runtime) as c:
         contract = c.get("/api/v1/openapi.json").json()
         assert contract == json.loads((Path(__file__).parents[1] / "contracts/openapi.json").read_text())
-        assert contract["info"]["version"] == "0.4.0"
+        assert contract["info"]["version"] == "0.5.0"
         paths = contract["paths"]
         assert all(p.startswith("/api/v1/") or p.startswith("/health/") for p in paths)
         operations = [

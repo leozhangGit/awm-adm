@@ -133,74 +133,98 @@ class SourceService:
             self.thread.join(timeout=self.runtime.config.request.max_duration_ms / 1000 + 4)
 
     def policy(self, key):
+        from ..capacity.registries import resolve
+
         self.store.info(key)
-        with self.store.db(key) as db:
+        with self.store.read_db(key) as db:
             row = db.execute("SELECT * FROM source_profiles ORDER BY generation DESC LIMIT 1").fetchone()
-        return {"generation": row["generation"], **loads(row["data"])}
+            value = resolve(db, loads(row["data"]))
+        return {"generation": row["generation"], **value}
+
+    def generation(self, key):
+        with self.store.db(key) as db:
+            return db.execute("SELECT max(generation) FROM source_profiles").fetchone()[0]
 
     def current(self, key, revision, generation=None):
         info = self.store.info(key)
         if (
             info["archived"]
             or info["revision_id"] != revision
-            or (generation is not None and self.policy(key)["generation"] != generation)
+            or (generation is not None and self.generation(key) != generation)
         ):
             fault("stale_context", "Model or source policy changed")
         return info
 
     def room(self, db, addition=0, *, additional_items=1):
-        tables = (
-            "source_versions",
-            "source_jobs",
-            "source_claims",
-            "source_episodes",
-            "source_revalidations",
-            "source_batches",
-            "source_profiles",
-            "feeds",
-            "feed_runs",
-            "feed_items",
-            "feed_controls",
-            "coverage_transitions",
-        )
-        count = sum(db.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in tables)
-        size = sum(db.execute(f"SELECT COALESCE(sum(length(data)),0) FROM {t}").fetchone()[0] for t in tables)
-        if (
-            count + additional_items > self.store.limits.queue_items_per_adm
-            or size + addition + 65536 > self.store.limits.queue_bytes_per_adm
-        ):
-            fault("quota_exceeded", "Retained source allowance exhausted")
+        # Accepted evidence, version history and receipts are retained storage.
+        # Enqueue paths separately check active work; completion never needs a
+        # new queue slot just to retain its terminal record.
         self.store.capacity(addition + 65536)
 
     def compute(self, key, operation, revision=None, **extra):
+        from ..runtime.handles import registry_handle
+
         task = {"operation": operation, "limits": self.runtime.limits(), **extra}
+        for field in ("policy", "projection", "old_projection"):
+            if field in task and task[field] is not None:
+                task[field] = registry_handle(
+                    self.store,
+                    key,
+                    "sources",
+                    task[field],
+                    field=None if field == "policy" else "projection",
+                    maintenance=getattr(task["limits"], "maintenance", None),
+                )
         if revision:
-            pinned = self.store.revision(key, revision)
+            pinned = self.store.revision(key, revision, handle=True)
             task.update(snapshot=pinned["snapshot"])
             task.setdefault("context", pinned["context"])
         return self.learning.supervisor.run(task, cancel=self.stop, scope=key)
 
     def managed_limits(self, *, parent=None, key=None, item=None):
+        from ..capacity.maintenance import limits as local_limits
+
+        if item and item.get("local_maintenance"):
+            return local_limits(self.runtime, item)
         if item and item.get("feed_run"):
             parent = self.feeds.run(key, item["feed_run"]).get("parent_task")
+        if parent and key:
+            owner = self.runtime.conversations.teaching.get(key, parent)
+            if owner.get("local_maintenance"):
+                return local_limits(self.runtime, owner)
+        if key and item is None and not parent:
+            return local_limits(self.runtime, {"local_maintenance": self.local_owner(key, {"id": uid()})})
         limits = self.runtime.limits()
         if parent:
             limits["max_work"] = min(limits["max_work"], 1000000)
             limits["max_duration_ms"] = min(limits["max_duration_ms"], 5000)
         return limits
 
-    def publish(self, db, key, value, *, fence=False):
-        if (
-            db.execute("SELECT count(*) FROM revisions").fetchone()[0]
-            >= self.store.limits.queue_items_per_adm
-        ):
-            fault("quota_exceeded", "Retained revision allowance exhausted")
+    def local_owner(self, key, item, *, parent=None):
+        """Capture one receiver-owned budget; child phases never refill it."""
+        from ..capacity.maintenance import capture
+
+        if item.get("feed_run"):
+            run = self.feeds.run(key, item["feed_run"])
+            if run.get("local_maintenance"):
+                return run["local_maintenance"]
+            return None  # Captured historical feed work retains its original limits.
+        if parent:
+            return self.runtime.conversations.teaching.get(key, parent).get("local_maintenance")
+        return capture(
+            item["id"],
+            key,
+            self.store.revision(key, include_snapshot=False)["context"],
+            self.runtime.settings.values.capacity,
+        )
+
+    def publish(self, db, key, value, *, fence=False, capacity=None):
         context = {**value["context"], "persistence": "sqlite", "background_learning": True}
         if "source_policy_generation" not in context:
             generation = self.store.info(key).get("source_policy_generation")
             if generation is not None:
                 context["source_policy_generation"] = generation
-        payload, revision = dumps(value["snapshot"]), uid()
+        payload, revision = self.store.persist_snapshot(db, key, value["snapshot"], policy=capacity), uid()
         self.store.capacity(len(payload) + 4096)
         checksum = hashlib.sha256(payload).hexdigest()
         db.execute(
@@ -233,20 +257,30 @@ class SourceService:
             self.runtime.conversations.intake.parent_valid(key, parent_task)
         profile = body["projection"]
         caps = self.runtime.config.sources
-        if profile and (
-            len(profile["entities"]) > caps.projection_entities
-            or len(profile["cells"]) > caps.projection_intervals
+        if (
+            profile
+            and profile.get("profile") != "awm-adm-temporal-catalog/1"
+            and (
+                len(profile["entities"]) > caps.projection_entities
+                or len(profile["cells"]) > caps.projection_intervals
+            )
         ):
             fault("invalid_limits", "Projection exceeds configured carrier bounds")
-        with self.store.lock:
-            self.current(key, body["expected_revision"], body["expected_generation"])
-            old = self.policy(key)
-            self.check_catalog_growth(key, old.get("projection"), profile, parent_task)
-            if old.get("projection") and old["projection"] != profile:
-                fault(
-                    "conflict",
-                    "Time/entity carriers are immutable in this profile; use a new ADM for a different projection",
-                )
+        self.current(key, body["expected_revision"], body["expected_generation"])
+        old = self.policy(key)
+        self.check_catalog_growth(key, old.get("projection"), profile, parent_task)
+        if old.get("projection") and old["projection"] != profile:
+            fault(
+                "conflict",
+                "Time/entity carriers are immutable in this profile; use a new ADM for a different projection",
+            )
+        new_sources = {
+            source["source_id"]: {k: v for k, v in source.items() if k != "allow_external"}
+            for source in body["sources"]
+        }
+        limits = self.managed_limits(parent=parent_task, key=key)
+        maintenance = getattr(limits, "maintenance", None)
+        capacity = self.capacity_for(key, parent_task)
         value = self.compute(
             key,
             "source_dispute",
@@ -257,32 +291,31 @@ class SourceService:
                 parent_task
                 and old.get("projection") == profile
                 and all(
-                    any(
-                        {k: v for k, v in prior.items() if k != "allow_external"}
-                        == {k: v for k, v in new.items() if k != "allow_external"}
-                        for new in body["sources"]
-                    )
+                    {k: v for k, v in prior.items() if k != "allow_external"}
+                    == new_sources.get(prior["source_id"])
                     for prior in old.get("sources", [])
                 )
             ),
-            limits=self.managed_limits(parent=parent_task),
+            limits=limits,
             superseded=[],
             reason="source_policy_changed",
         )
+        from ..capacity.registries import identity, install_ref, stage_owned
+
+        document = {"projection": body["projection"], "sources": body.get("sources", old.get("sources", []))}
+        reference = stage_owned(
+            self.store, key, "sources", document, policy=capacity, maintenance=maintenance
+        )
+        body_bytes = identity(body)[1]
         with self.store.db(key) as db, self.store.transaction(db):
             self.current(key, body["expected_revision"], body["expected_generation"])
             if parent_task:
                 self.runtime.conversations.intake.parent_valid(key, parent_task)
             generation = body["expected_generation"] + 1
-            if generation > self.store.limits.queue_items_per_adm:
-                fault("quota_exceeded", "Source policy history exhausted")
-            self.room(db, len(dumps(body)))
-            db.execute(
-                "INSERT INTO source_profiles VALUES(?,?)",
-                (generation, dumps({"projection": profile, "sources": body["sources"]})),
-            )
+            self.room(db, body_bytes)
+            install_ref(self.store, db, "sources", generation, reference, policy=capacity)
             value["context"]["source_policy_generation"] = generation
-            self.publish(db, key, value, fence=True)
+            self.publish(db, key, value, fence=True, capacity=capacity)
             self.disputed(db, key, value["affected"], "source_policy_changed")
             self.store.emit(db, key, "source.policy_changed", key, data={"generation": generation})
             if on_commit:
@@ -295,18 +328,20 @@ class SourceService:
         body = CoverageInput.model_validate(body).model_dump()
         if parent_task:
             self.runtime.conversations.intake.parent_valid(key, parent_task)
-        with self.store.lock:
-            self.current(key, body["expected_revision"], body["expected_generation"])
-            old = self.policy(key)
-            self.check_catalog_growth(key, old.get("projection"), body["projection"], parent_task)
-            if not old.get("projection"):
-                fault("needs_specification", "Install the initial source projection first")
-            caps = self.runtime.config.sources
-            if (
-                len(body["projection"]["entities"]) > caps.projection_entities
-                or len(body["projection"]["cells"]) > caps.projection_intervals
-            ):
-                fault("invalid_limits", "Coverage exceeds configured finite bounds")
+        self.current(key, body["expected_revision"], body["expected_generation"])
+        old = self.policy(key)
+        self.check_catalog_growth(key, old.get("projection"), body["projection"], parent_task)
+        if not old.get("projection"):
+            fault("needs_specification", "Install the initial source projection first")
+        caps = self.runtime.config.sources
+        if body["projection"].get("profile") != "awm-adm-temporal-catalog/1" and (
+            len(body["projection"]["entities"]) > caps.projection_entities
+            or len(body["projection"]["cells"]) > caps.projection_intervals
+        ):
+            fault("invalid_limits", "Coverage exceeds configured finite bounds")
+        limits = self.managed_limits(parent=parent_task, key=key)
+        maintenance = getattr(limits, "maintenance", None)
+        capacity = self.capacity_for(key, parent_task)
         value = self.compute(
             key,
             "source_coverage",
@@ -314,20 +349,24 @@ class SourceService:
             old_projection=old["projection"],
             projection=body["projection"],
             kind=body["kind"],
-            limits=self.managed_limits(parent=parent_task),
+            limits=limits,
         )
+        from ..capacity.registries import identity, install_ref, stage_owned
+
+        document = {"projection": body["projection"], "sources": body.get("sources", old.get("sources", []))}
+        reference = stage_owned(
+            self.store, key, "sources", document, policy=capacity, maintenance=maintenance
+        )
+        body_bytes = identity(body)[1]
         with self.store.db(key) as db, self.store.transaction(db):
             self.current(key, body["expected_revision"], body["expected_generation"])
             if parent_task:
                 self.runtime.conversations.intake.parent_valid(key, parent_task)
-            self.room(db, len(dumps(body)) + 4096, additional_items=2)
+            self.room(db, body_bytes + 4096, additional_items=2)
             generation = old["generation"] + 1
-            db.execute(
-                "INSERT INTO source_profiles VALUES(?,?)",
-                (generation, dumps({"projection": body["projection"], "sources": old["sources"]})),
-            )
+            install_ref(self.store, db, "sources", generation, reference, policy=capacity)
             value["context"]["source_policy_generation"] = generation
-            revision = self.publish(db, key, value, fence=True)
+            revision = self.publish(db, key, value, fence=True, capacity=capacity)
             self.disputed(db, key, value["affected"], "outside_selected_coverage")
             record = {
                 **body,
@@ -335,7 +374,8 @@ class SourceService:
                 "revision_id": revision,
                 "held_symbols": value["affected"],
             }
-            db.execute("INSERT INTO coverage_transitions(data) VALUES(?)", (dumps(record),))
+            retained = record if body_bytes <= 262144 else {**record, "projection": reference}
+            db.execute("INSERT INTO coverage_transitions(data) VALUES(?)", (dumps(retained),))
             self.store.emit(
                 db, key, "source.policy_changed", key, data={"generation": generation, "kind": body["kind"]}
             )
@@ -343,8 +383,17 @@ class SourceService:
                 on_commit(db)
         return record
 
+    def capacity_for(self, key, parent_task=None):
+        from ..capacity.policy import CapacityPolicy
+
+        parent = self.runtime.conversations.teaching.get(key, parent_task) if parent_task else None
+        captured = parent.get("capacity_policy") if parent else None
+        return CapacityPolicy.restore(captured) if captured else self.runtime.settings.values.capacity
+
     def check_catalog_growth(self, key, current, proposed, parent_task=None):
+        from ..capacity.policy import check_growth as registry_growth
         from ..temporal_evidence.capacity import check_growth
+        from ..temporal_evidence.identity import scope_key
 
         limit = (
             self.runtime.conversations.teaching.get(key, parent_task).get("catalog_predicate_limit", 65_536)
@@ -352,6 +401,22 @@ class SourceService:
             else self.runtime.settings.values.catalog_predicate_limit
         )
         check_growth(current, proposed, limit)
+        if proposed:
+            capacity = self.capacity_for(key, parent_task)
+            registry_growth(
+                "entities",
+                (current or {}).get("entities", []),
+                proposed["entities"],
+                capacity.entities,
+                policy_revision=capacity.identity,
+            )
+            registry_growth(
+                "scopes",
+                (scope_key(c) for c in (current or {}).get("cells", [])),
+                (scope_key(c) for c in proposed["cells"]),
+                capacity.scopes,
+                policy_revision=capacity.identity,
+            )
 
     def versions(self, key):
         self.store.info(key)
@@ -464,7 +529,7 @@ class SourceService:
                 info["revision_id"],
                 superseded=superseded,
                 reason="source_superseded",
-                limits=self.managed_limits(parent=parent_task),
+                limits=self.managed_limits(parent=parent_task, key=key),
             )
             if superseded
             else None
@@ -480,11 +545,6 @@ class SourceService:
                 ).fetchone()
                 if (head[0] if head else None) != data["record"]["supersedes_version"]:
                     fault("stale_context", "Source head changed during intake")
-            if (
-                len(additions) + db.execute("SELECT count(*) FROM source_versions").fetchone()[0]
-                > self.store.limits.queue_items_per_adm
-            ):
-                fault("quota_exceeded", "Source count limit exceeded")
             self.room(db, len(dumps(additions)), additional_items=len(additions) + 2)
             for record_id, identity, data in additions:
                 db.execute(
@@ -584,6 +644,19 @@ class SourceService:
 
     def permission(self, key, source):
         return next((s for s in self.policy(key).get("sources", []) if s["source_id"] == source), None)
+
+    def compact_policy(self, key, value):
+        from ..capacity.registries import identity, stage_owned
+
+        if identity(value)[1] > 262144:
+            return stage_owned(self.store, key, "sources", value)
+        return value
+
+    def item_policy(self, key, item):
+        from ..capacity.registries import resolve
+
+        with self.store.read_db(key) as db:
+            return resolve(db, item["policy"])
 
     def save(self, db, table, item):
         prior = db.execute(f"SELECT status FROM {table} WHERE id=?", (item["id"],)).fetchone()
@@ -696,6 +769,32 @@ class SourceService:
             body.pop("catalog_predicates", None)
         if body.get("allowance_id") is None:
             body.pop("allowance_id", None)
+        with self.store.db(key) as db:
+            prior = db.execute(
+                "SELECT id,digest FROM source_jobs WHERE idem=?", (body["idempotency_key"],)
+            ).fetchone()
+            if prior:
+                saved = self.get(key, "source_jobs", prior["id"])
+                if prior["digest"] != fingerprint(replay_body(body, saved["body"])):
+                    fault("conflict", "Extraction idempotency mismatch")
+                return saved
+        captured_policy = self.policy(key)
+        self.current(key, body["expected_revision"], body["expected_generation"])
+        permission = next(
+            (s for s in captured_policy.get("sources", []) if s["source_id"] == body["source_id"]), None
+        )
+        from ..temporal_evidence.capacity import extraction_catalog
+
+        if captured_policy.get("projection"):
+            captured_policy = {
+                **captured_policy,
+                "projection": extraction_catalog(
+                    captured_policy["projection"],
+                    body.get("catalog_predicates"),
+                    external=body["extractor"] == "external",
+                ),
+            }
+        captured_policy = self.compact_policy(key, captured_policy)
         with self.store.db(key) as db, self.store.transaction(db):
             old = db.execute(
                 "SELECT id,digest FROM source_jobs WHERE idem=?", (body["idempotency_key"],)
@@ -742,7 +841,6 @@ class SourceService:
             if old:
                 return self.get(key, "source_jobs", old[0])
             self.require_current_originals(db, source)
-            permission = self.permission(key, body["source_id"])
             if body["extractor"] == "external":
                 if not permission or not permission["allow_external"]:
                     fault("forbidden", "Source disclosure requires an owner source permission")
@@ -752,10 +850,12 @@ class SourceService:
                 "created": self.learning.now(),
                 "feed_run": feed_run,
                 "llm_policy": POLICY,
+                "capacity_policy": self.runtime.settings.values.capacity.captured(),
+                "max_claims": min(self.runtime.config.sources.max_claims_per_item, 100),
                 "body": body,
                 "status": "queued",
                 "source": source,
-                "policy": self.policy(key),
+                "policy": captured_policy,
                 "permission": permission,
                 "deadline": self.learning.now() + aggregate(body["call_limits"], 1)["max_duration_ms"] / 1000,
                 "generation": self.store.generation,
@@ -763,6 +863,11 @@ class SourceService:
                 "result": None,
                 "error": None,
             }
+            item["local_maintenance"] = self.local_owner(key, item)
+            if item["local_maintenance"]:
+                from ..capacity.policy import MAINTENANCE_SECONDS
+
+                item["deadline"] += MAINTENANCE_SECONDS
             if feed_run:
                 parent = self.feeds.run(key, feed_run).get("parent_task")
                 if parent:
@@ -771,18 +876,10 @@ class SourceService:
                         / 1000
                     )
                     item["deadline"] = min(item["deadline"], end)
-            from ..temporal_evidence.capacity import extraction_catalog
-
-            if item["policy"].get("projection"):
-                item["policy"] = {
-                    **item["policy"],
-                    "projection": extraction_catalog(
-                        item["policy"]["projection"],
-                        body.get("catalog_predicates"),
-                        external=body["extractor"] == "external",
-                    ),
-                }
             self.room(db, len(dumps(item)))
+            from ..capacity.queues import check
+
+            check(self.store, db, len(dumps(item)))
             db.execute(
                 "INSERT INTO source_jobs(id,idem,digest,pipeline,status,data) VALUES(?,?,?,?,?,?)",
                 (
@@ -836,6 +933,7 @@ class SourceService:
         from ..temporal import INSTANT, MEANING, SCOPE, context
 
         body = item["body"]
+        policy = self.item_policy(key, item)
         c = self.learning._usable(body["connection_id"], body["connection_version"], "extraction")
         spec = {
             "name": "adm_source_claims_v1" if body["purpose"] == "claims" else "adm_source_schema_v1",
@@ -844,13 +942,13 @@ class SourceService:
             "schema": claims_output_schema() if body["purpose"] == "claims" else output_schema(Projection),
             "context": {
                 "source": item["source"],
-                "owner_projection": item["policy"].get("projection"),
+                "owner_projection": policy.get("projection"),
                 "purpose": body["purpose"],
             },
         }
         from ..temporal_evidence.legacy import is_catalog
 
-        if is_catalog(item["policy"].get("projection")):
+        if is_catalog(policy.get("projection")):
             from ..temporal_evidence.guidance import EXTRACTION
             from ..temporal_evidence.models import CatalogBatch
 
@@ -884,6 +982,15 @@ class SourceService:
             )
             spec["prompt_version"] += "-context-1"
         spec["instructions"] += " " + KNOWLEDGE_EXTRACTION
+        from ..temporal_evidence.capacity import context_window
+
+        if policy.get("projection"):
+            selected, selection = context_window(policy["projection"], item["source"]["content"])
+            spec["context"]["owner_projection"] = selected
+            spec["context"]["catalog_selection"] = selection
+            spec["instructions"] += (
+                " A partial catalog is a retrieval hint. Its omissions are not evidence that an entity, property or time scope is absent. Do not invent a replacement identity."
+            )
         temporal_context = None
         if item.get("feed_run"):
             parent = self.feeds.run(key, item["feed_run"]).get("parent_task")
@@ -929,10 +1036,11 @@ class SourceService:
         self.feeds.charge_work(key, item)
         args = {
             "source": item["source"],
-            "projection": item["policy"].get("projection"),
+            "projection": self.item_policy(key, item).get("projection"),
             "purpose": item["body"]["purpose"],
             "job_id": item["id"],
-            "max_claims": self.runtime.config.sources.max_claims_per_item,
+            # Preserve legacy config while capturing the actual response-schema bound.
+            "max_claims": min(self.runtime.config.sources.max_claims_per_item, 100),
             "evidence_group": (item["permission"] or {}).get("evidence_group"),
         }
         if provider_text is not None:
@@ -979,6 +1087,17 @@ class SourceService:
 
     def create_projection(self, key, body, *, feed_run=None):
         body = ProjectionInput.model_validate(body).model_dump()
+        with self.store.db(key) as db:
+            prior = db.execute(
+                "SELECT id,digest FROM source_episodes WHERE idem=?", (body["idempotency_key"],)
+            ).fetchone()
+            if prior:
+                if prior["digest"] != fingerprint(body):
+                    fault("conflict", "Projection idempotency mismatch")
+                return self.get(key, "source_episodes", prior["id"])
+        captured_policy = self.policy(key)
+        self.current(key, body["expected_revision"], body["expected_generation"])
+        captured_policy = self.compact_policy(key, captured_policy)
         with self.store.db(key) as db, self.store.transaction(db):
             old = db.execute(
                 "SELECT id,digest FROM source_episodes WHERE idem=?", (body["idempotency_key"],)
@@ -1008,13 +1127,20 @@ class SourceService:
                 "feed_run": feed_run,
                 "body": body,
                 "status": "queued",
-                "policy": self.policy(key),
+                "policy": captured_policy,
                 "claims": claims,
                 "deadline": self.learning.now() + 60,
                 "error": None,
                 "generation": self.store.generation,
                 "result": None,
             }
+            item["capacity_policy"] = self.runtime.settings.values.capacity.captured()
+            item["local_maintenance"] = self.local_owner(key, item)
+            if item["local_maintenance"]:
+                item["capacity_policy"] = item["local_maintenance"]["policy"]
+                from ..capacity.policy import MAINTENANCE_SECONDS
+
+                item["deadline"] = self.learning.now() + MAINTENANCE_SECONDS
             if feed_run:
                 run = self.feeds.run(key, feed_run)
                 if run.get("parent_task"):
@@ -1028,6 +1154,9 @@ class SourceService:
                     )
                     item["teaching_intent"] = capture_intent(owner, child)
             self.room(db, len(dumps(item)))
+            from ..capacity.queues import check
+
+            check(self.store, db, len(dumps(item)))
             db.execute(
                 "INSERT INTO source_episodes(id,idem,digest,status,data) VALUES(?,?,?,?,?)",
                 (item["id"], body["idempotency_key"], fingerprint(body), item["status"], dumps(item)),
@@ -1036,6 +1165,8 @@ class SourceService:
         return item
 
     def prepare_projection(self, key, item):
+        from ..capacity.policy import CapacityPolicy
+
         self.feeds.charge_work(key, item)
         body = item["body"]
         self.current(key, body["expected_revision"], body["expected_generation"])
@@ -1047,10 +1178,14 @@ class SourceService:
             "source_project",
             body["expected_revision"],
             limits=self.managed_limits(key=key, item=item),
-            policy=item["policy"],
+            policy=self.item_policy(key, item),
             claims=item["claims"],
             candidate_id=item["id"],
-            max_facts=self.runtime.config.sources.projection_facts,
+            max_facts=(
+                CapacityPolicy.restore(item["capacity_policy"]).facts
+                if item.get("capacity_policy")
+                else self.runtime.config.sources.projection_facts
+            ),
             teaching_intent=item.get("teaching_intent"),
         )
         if value.get("status") == "unsupported":
@@ -1067,7 +1202,8 @@ class SourceService:
             item.update(
                 status="awaiting_review",
                 result=value,
-                work_reserved=self.managed_limits(key=key, item=item)["max_work"] * 2,
+                work_reserved=self.managed_limits(key=key, item=item)["max_work"]
+                * (1 if item.get("local_maintenance") else 2),
             )
             # Durable receiver receipt BEFORE copying to the instance inbox.
             with self.store.db() as db, self.store.transaction(db):
@@ -1166,7 +1302,7 @@ class SourceService:
             else "automatic_feed"
             if automatic_feed
             else "explicit_owner_review",
-            deadline=self.learning.now() + 60,
+            deadline=self.learning.now() + (900 if item.get("local_maintenance") else 60),
         )
         self.save(db, "source_episodes", item)
         db.execute("UPDATE learning_receipts SET status=? WHERE id=?", (item["status"], identity))
@@ -1184,7 +1320,7 @@ class SourceService:
         return item
 
     def admit(self, key, item):
-        current = self.store.revision(key)
+        current = self.store.revision(key, handle=True)
         if item["approval_revision"] != current["revision_id"] or not self.feeds.approval_valid(key, item):
             with self.store.db(key) as db:
                 item["status"] = "awaiting_review"
@@ -1201,6 +1337,7 @@ class SourceService:
             current_snapshot=current["snapshot"],
             context=current["context"],
             package=item["result"]["package"],
+            local_preservation=item["result"].get("local_preservation"),
             receipt_sequence=item["receipt_sequence"],
         )
         with self.store.db(key) as db, self.store.transaction(db):
@@ -1227,7 +1364,16 @@ class SourceService:
                 effects=value.get("effects"),
             )
             if value["status"] == "accepted":
-                item["accepted_revision"] = self.publish(db, key, value)
+                from ..capacity.policy import CapacityPolicy
+
+                item["accepted_revision"] = self.publish(
+                    db,
+                    key,
+                    value,
+                    capacity=CapacityPolicy.restore(item["capacity_policy"])
+                    if item.get("capacity_policy")
+                    else None,
+                )
                 item["accepted_context"] = value["context"]
                 if item.get("feed_run"):
                     parent = self.feeds.run(key, item["feed_run"]).get("parent_task")

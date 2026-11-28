@@ -1,9 +1,9 @@
 {
   "scope": "Locked dependency provenance and declared licenses, not a vulnerability or redistribution clearance",
   "lock_sha256": {
-    "uv.lock": "ce4ffe987e63d19a2fc5e853e22f15193f59dcdc9170964a8ea7ea8ec80ef87c",
-    "codex-plugin/uv.lock": "fa2c371352ff6c774789142399e94711095a8a1e02acc1c0d77803c184764198",
-    "console/package-lock.json": "14112b16b19e5cac87495a5977ff57e01aa4bdcb24bf87567c3c1498b0533bd5"
+    "uv.lock": "f451cbbe5d4ef46fb772b2f71539dbbd465144e8ec2a014f8865ed1f43ad0f59",
+    "codex-plugin/uv.lock": "aedb01938b66ac33db903a4242889606a2526771cc98df03edcddb7cee0d1ca3",
+    "console/package-lock.json": "05633aae485d8a107a58d5e21c7146f11c815ae0a1a148a54b76725c4c09a410"
   },
   "python": [
     {

@@ -25,6 +25,7 @@ def dependent_closure(model, roots, budget):
 
 def reconcile(envelope, blobs, base, current, mode, budget):
     declarations, evidence, dependencies = {}, {}, {}
+    base_index, current_index = base.index, current.index
     proposed = {p["symbol"] for p in envelope["proposals"]}
     for entry in envelope["attachments"]:
         budget.tick()
@@ -71,9 +72,9 @@ def reconcile(envelope, blobs, base, current, mode, budget):
             raise InvalidIR("Declaration must identify every external syntactic dependency exactly")
         for symbol, key in value["dependencies"].items():
             name(symbol, qualified=True)
-            if base.index.get(symbol) != key:
+            if base_index.get(symbol) != key:
                 raise Rejected("Dependency does not match the construction base", symbol=symbol)
-            if current.index.get(symbol) != key:
+            if current_index.get(symbol) != key:
                 raise Rejected(
                     "Candidate dependency is stale; reconstruct against the active theory", symbol=symbol
                 )
@@ -85,14 +86,14 @@ def reconcile(envelope, blobs, base, current, mode, budget):
         raise InvalidIR("Unproposed declaration attachment")
 
     before = current.document()["declarations"]
-    base_symbols = {key: symbol for symbol, key in base.index.items()}
+    base_symbols = {key: symbol for symbol, key in base_index.items()}
     retracted = set()
     for key in envelope["retractions"]:
         budget.tick()
         if key not in base_symbols:
             raise Rejected("Retraction is not a declaration in the construction base", artifact=key)
         symbol = base_symbols[key]
-        active = current.index.get(symbol)
+        active = current_index.get(symbol)
         if active is not None and active != key:
             raise Rejected("Retraction refers to a superseded declaration", symbol=symbol)
         if active is not None:
@@ -112,7 +113,7 @@ def reconcile(envelope, blobs, base, current, mode, budget):
     admission = admit({"profile": "finite-v0", "declarations": combined}, budget=budget)
     report = {
         "conflicts": sorted(roots),
-        "proposed_retirements": {s: current.index[s] for s in sorted(affected)},
+        "proposed_retirements": {s: current_index[s] for s in sorted(affected)},
         "proposed_removals": sorted(removed),
         "external_dependencies": dependencies,
         "evidence": sorted(evidence),
@@ -139,5 +140,5 @@ def reconcile(envelope, blobs, base, current, mode, budget):
     report["removed"] = report.pop("proposed_removals")
     report["work"] = budget.used
     after = admission.model.index
-    changed = {s for s in current.index.keys() | after.keys() if current.index.get(s) != after.get(s)}
+    changed = {s for s in current_index.keys() | after.keys() if current_index.get(s) != after.get(s)}
     return "accepted", admission.model, report, changed

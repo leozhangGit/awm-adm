@@ -1,6 +1,6 @@
 # Service settings
 
-**Settings**, immediately below **Operations**, controls four installation-wide operating limits. The console displays timeout in seconds. The API and configuration file use milliseconds.
+**Settings**, immediately below **Operations**, controls the shared provider-call policy and installation-wide model/storage capacities. The console displays timeout in seconds. The API and configuration file use milliseconds.
 
 | Setting | Default | Supported range |
 | --- | ---: | ---: |
@@ -13,9 +13,9 @@ Input reservation measures the full provider wire conservatively, not actual tok
 
 ## Saving and persistence
 
-One Save applies validated values atomically. No restart, connection test or provider request occurs. The durable registry record overrides startup defaults from `[llm.call]` and `sources.catalog_predicate_limit`. Before a save, those startup values apply. Reading or reloading the page never creates an override. A paired service backup includes settings; a model snapshot does not change the destination installation’s settings.
+One Save applies validated values atomically. No restart, connection test or provider request occurs. The durable registry record overrides `[llm.call]` and the resolved startup capacity policy described below. Before a save, those startup values apply. Reading or reloading the page never creates an override. A paired service backup includes settings; a model snapshot does not change the destination installation’s settings.
 
-New work captures the policy at creation. Existing tasks, connection tests, grants, feeds and identical request replays keep their captured limits, including reservations and deadlines. Newly submitted clarification continuations capture current settings. Lowering the predicate cap does not truncate or invalidate accepted knowledge or prevent snapshot reads/imports. An existing catalog above the configured cap can remain unchanged; adding identities is refused until the cap permits growth. Started Teach tasks retain their captured growth cap. Historical tasks without that field retain the structural ceiling of 65,536. Direct policy changes check growth at entry.
+New work captures the policy at creation. Existing tasks, connection tests, grants, feeds and identical request replays keep their captured limits, including reservations and deadlines. Newly submitted clarification continuations capture current settings. Lowering the predicate cap does not truncate or invalidate accepted knowledge or prevent snapshot reads; a new independent import must fit its captured destination limits. An existing catalog above the configured cap can remain unchanged or shrink; increasing its active count is refused until the cap permits growth. Started Teach tasks retain their captured growth cap. Historical tasks without that field retain the structural ceiling of 65,536. Direct policy changes check growth at entry.
 
 The console has no background form refresh. Invalid saves leave the draft and all saved values intact. Concurrent edits return a clear reload message; **Reload saved settings** discards the draft. An identical save replay succeeds without creating another revision.
 
@@ -41,4 +41,12 @@ Historical Ask/Teach work that has no captured shared call policy stops before a
 
 Use the revision returned by GET. A different concurrent edit returns HTTP 409 `settings_conflict`; invalid values or incompatible derived workflow bounds return HTTP 422. Successful saves return the current record. The normal local-access and cross-origin protections apply. The project plugin does not expose a settings mutation tool.
 
-Owned schema 19 adds a singleton settings record transactionally. Existing model artifacts, history, evidence, connection credentials and provider accounting are preserved. Old binaries cannot open the newer store; rollback requires the corresponding pre-upgrade paired backup.
+Owned schema 20 retains the singleton settings record and stores checked artifact/registry references with restartable migration. Existing model artifacts, history, evidence, connection credentials and provider accounting are preserved. Old binaries cannot open the newer store; rollback requires the corresponding pre-upgrade paired backup.
+
+## Model and storage capacities
+
+The additive `values.capacity` object uses `adm-capacity-policy/1`. It controls predicates, entities, scopes, total declarations, facts, each language map, source identities, active queue items/bytes, reachable artifacts, snapshot payload/archive bytes, and model/installation retained storage. Facts count within total declarations. Counts and bytes apply independently. `capacity_bounds` in GET reports the verified configuration range and units for each field. The console uses these bounds and preserves drafts until an explicit Save or Reload.
+
+`catalog_predicate_limit` remains the compatibility authority for the predicate value; the service normalizes its capacity mirror when saving. An earlier client that omits `capacity` preserves current capacity settings. Settings changes do not alter old captured work. Lowered registry limits allow unchanged/shrinking active sets but reject growth. Retained evidence is never removed to fit a smaller setting. See [capacity contracts](CAPACITY.md) for reservations, verification gating, transport and local maintenance.
+
+Default accumulated capacities are 65,536 each for entities, scopes, declarations, facts, each language map and source identities; 524,288 reachable artifacts; 2 GiB snapshot payload; 2.25 GiB archive; 16 GiB retained model storage and 64 GiB installation storage. Active work defaults to 1,000 items and 64 MiB per model. These limits are independent: facts are a subset of declarations, and registry combinations do not automatically create facts. An explicit `[capacity]` group supplies the unified startup policy. When absent, legacy customized runtime storage/queue and source entity/scope/fact/predicate fields map to the corresponding policy fields; saved Settings then override startup defaults.

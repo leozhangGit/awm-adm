@@ -1,6 +1,6 @@
 # Service and data contracts
 
-AWM-ADM 0.4.0 combines a domain-agnostic finite library, persistent local runtime, login-free local APIs, conversations, bounded learning and source intake. This document defines their shared boundaries. [Architecture](ARCHITECTURE.md) identifies component ownership; [OpenAPI](../contracts/openapi.json) and [generated schemas](../contracts/schemas/) define exact implemented transports. A valid JSON shape does not confer semantic or publication authority.
+AWM-ADM 0.5.0 combines a domain-agnostic finite library, persistent local runtime, login-free local APIs, conversations, bounded learning and source intake. This document defines their shared boundaries. [Architecture](ARCHITECTURE.md) identifies component ownership; [OpenAPI](../contracts/openapi.json) and [generated schemas](../contracts/schemas/) define exact implemented transports. A valid JSON shape does not confer semantic or publication authority.
 
 ## Model identity and persistence
 

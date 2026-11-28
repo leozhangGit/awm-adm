@@ -17,7 +17,7 @@ class FeedBudget(ClosedModel):
     max_calls: int = Field(default=20, ge=0, le=10000)
     max_input_tokens: int = Field(default=DEFAULT_FEED["max_input_tokens"], ge=0, le=100000000)
     max_output_tokens: int = Field(default=DEFAULT_FEED["max_output_tokens"], ge=0, le=100000000)
-    max_work: int = Field(default=60000000, ge=1, le=1000000000)
+    max_work: int = Field(default=2_000_000_000, ge=1, le=1_000_000_000_000)
 
 
 class FeedInput(ClosedModel):

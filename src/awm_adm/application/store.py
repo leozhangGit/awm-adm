@@ -2,6 +2,7 @@
 
 import hashlib
 import time
+from contextlib import contextmanager
 from uuid import uuid4
 
 from ..contracts import Event
@@ -37,6 +38,32 @@ def failure(code, message, retry="after_input"):
 
 
 class ApplicationStore(Store):
+    @contextmanager
+    def artifact_view(self, key, revision=None, *, thread_handoff=False):
+        from ..capacity.views import ArtifactView
+
+        # Immutable reads pin a WAL snapshot, not the shared publication lock.
+        # A slow artifact stream must not block another model's status or work.
+        with self.read_db(key, thread_handoff=thread_handoff) as db:
+            row = db.execute(
+                "SELECT * FROM revisions WHERE id=COALESCE(?,(SELECT revision FROM control WHERE id=1))",
+                (revision,),
+            ).fetchone()
+            if row is None:
+                raise RuntimeFault("not_found", "Unknown model revision")
+            if hashlib.sha256(row["payload"]).hexdigest() != row["digest"]:
+                raise RuntimeFault("corrupt_store", "Stored revision failed its content digest")
+            yield ArtifactView(db, key, row["id"], loads(row["context"]), loads(row["payload"]))
+
+    def artifact_chunks(self, key, revision, artifact):
+        # StreamingResponse advances a sync generator serially across its pool;
+        # only this generator owns the read-only SQLite connection and blob.
+        with self.artifact_view(key, revision, thread_handoff=True) as view:
+            with view.repo.open_blob(artifact) as blob:
+                while chunk := blob.read(262144):
+                    self.info(key)
+                    yield chunk
+
     def ensure_revision(self, key):
         with self.db(key) as db, self.transaction(db):
             control = db.execute("SELECT revision FROM control WHERE id=1").fetchone()
@@ -67,7 +94,9 @@ class ApplicationStore(Store):
                 )
         return result
 
-    def revision(self, key, revision=None):
+    def revision(self, key, revision=None, *, handle=False, include_snapshot=True):
+        from ..capacity.artifacts import ArtifactRepository
+
         self.info(key)
         with self.db(key) as db:
             row = db.execute(
@@ -78,11 +107,19 @@ class ApplicationStore(Store):
                 raise RuntimeFault("not_found", "Unknown model revision")
             if hashlib.sha256(row["payload"]).hexdigest() != row["digest"]:
                 raise RuntimeFault("corrupt_store", "Model revision failed its content digest")
-            return {
+            from ..runtime.handles import SnapshotHandle
+
+            value = {
                 "revision_id": row["id"],
                 "context": loads(row["context"]),
-                "snapshot": loads(row["payload"]),
             }
+            if include_snapshot:
+                value["snapshot"] = (
+                    SnapshotHandle.create(self._path(key), row["id"], row["digest"])
+                    if handle
+                    else ArtifactRepository(db).snapshot(row["payload"], row["digest"])
+                )
+            return value
 
     def snapshot(self, key):
         with self.db(key) as db:
@@ -130,9 +167,9 @@ class ApplicationStore(Store):
             and expected_revision != db.execute("SELECT revision FROM control WHERE id=1").fetchone()[0]
         ):
             raise RuntimeFault("stale_context", "Displayed model revision changed")
-        count, size = db.execute("SELECT count(*),COALESCE(sum(length(envelope)),0) FROM requests").fetchone()
-        if count >= self.limits.queue_items_per_adm or size + len(raw) > self.limits.queue_bytes_per_adm:
-            raise RuntimeFault("quota_exceeded", "Retained request allowance is exhausted")
+        from ..capacity.queues import check
+
+        check(self, db, len(raw))
         self.capacity(len(raw) + 4096)
         current = loads(db.execute("SELECT context FROM state WHERE id=1").fetchone()[0])
         revision = db.execute("SELECT revision FROM control WHERE id=1").fetchone()[0]
@@ -201,7 +238,7 @@ class ApplicationStore(Store):
                     "pinned_context": context_binding(loads(r["context"])),
                 }
                 if table == "requests"
-                else {k: v for k, v in self.revision(key, r["id"]).items() if k != "snapshot"}
+                else self.revision(key, r["id"], include_snapshot=False)
                 for r in chosen
             ],
             "next_cursor": chosen[-1]["seq"] if len(rows) > limit else None,
@@ -214,18 +251,6 @@ class ApplicationStore(Store):
                 return None
             row = db.execute("SELECT * FROM requests WHERE status='received' ORDER BY seq LIMIT 1").fetchone()
             if row is None:
-                return None
-            if (
-                db.execute("SELECT count(*) FROM attempts").fetchone()[0]
-                >= self.limits.queue_items_per_adm * 4
-            ):
-                self._terminal(
-                    db,
-                    key,
-                    row,
-                    "inconclusive",
-                    error=failure("resource_exhausted", "Retained attempt allowance exhausted"),
-                )
                 return None
             body = loads(row["envelope"])
             now = time.time()
@@ -413,9 +438,6 @@ class ApplicationStore(Store):
                 raise RuntimeFault("stale_context", "Owner epoch changed; reload before editing")
             if db.execute("SELECT archived FROM control WHERE id=1").fetchone()[0]:
                 raise RuntimeFault("conflict", "Instance is archived")
-            if db.execute("SELECT count(*) FROM revisions").fetchone()[0] >= self.limits.queue_items_per_adm:
-                raise RuntimeFault("quota_exceeded", "Retained revision limit reached")
-            old = self.revision(key)
             context = dict(current)
             if prepared:
                 if (
@@ -427,8 +449,15 @@ class ApplicationStore(Store):
             if mode:
                 context["mode"] = mode
             context["policy_epoch"] += 1
-            snapshot = prepared["snapshot"] if prepared else old["snapshot"]
-            payload = dumps(snapshot)
+            if prepared:
+                payload = self.persist_snapshot(db, key, prepared["snapshot"])
+            else:
+                old = db.execute(
+                    "SELECT payload,digest FROM revisions WHERE id=(SELECT revision FROM control WHERE id=1)"
+                ).fetchone()
+                if old is None or hashlib.sha256(old["payload"]).hexdigest() != old["digest"]:
+                    raise RuntimeFault("corrupt_store", "Pinned revision failed its digest")
+                payload = old["payload"]
             revision = str(uuid4())
             self.capacity(len(payload) + 4096)
             db.execute(

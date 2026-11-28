@@ -115,7 +115,7 @@ def test_upgrade_preserves_model_history_and_actor_and_needs_no_account(tmp_path
             assert (
                 db.execute("SELECT revoked FROM credentials WHERE id=?", (issued["id"],)).fetchone()[0] == 1
             )
-            assert db.execute("PRAGMA user_version").fetchone()[0] == 19
+            assert db.execute("PRAGMA user_version").fetchone()[0] == 20
         rt.close()
         rt = Runtime(config, start_scheduler=False)
         with browser(rt) as c:
@@ -154,7 +154,7 @@ def test_workspace_migration_rolls_back_on_failure(tmp_path):
 
     class Fail(sqlite3.Connection):
         def execute(self, sql, *args):
-            if sql.startswith("PRAGMA user_version=19"):
+            if sql.startswith("PRAGMA user_version=20"):
                 raise RuntimeError("authored rollback fault")
             return super().execute(sql, *args)
 

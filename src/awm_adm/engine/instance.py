@@ -143,7 +143,9 @@ class Instance:
             raise Conflict("Theory, support or owner policy changed; obtain a fresh context")
 
     def _check_retention(self, blobs, *, extra=0):
-        used = sum(map(len, blobs.values())) + len(self._policy)
+        used = (
+            blobs.total_bytes() if hasattr(blobs, "total_bytes") else sum(map(len, blobs.values()))
+        ) + len(self._policy)
         used += sum(len(row["envelope_bytes"]) for row in self._receipts.values())
         used += sum(
             len(encode(row["decision"])) for row in self._receipts.values() if row["decision"] is not None
@@ -208,7 +210,9 @@ class Instance:
                 return self._record(existing)
             if len(self._receipts) >= self._max_records:
                 raise ResourceLimit("Candidate history limit reached")
-            combined = {**self._blobs, **blobs}
+            from .artifact_views import merge
+
+            combined = merge(self._blobs, blobs)
             self._check_retention(combined, extra=len(package.envelope))
             row = {
                 "candidate_id": candidate_id,
@@ -329,12 +333,15 @@ class Instance:
             return result
 
     def _publication(self, model, row, decision):
-        blobs = {**self._blobs, **model.artifacts()}
+        from .artifact_views import merge
+
+        blobs = merge(self._blobs, model.artifacts())
         report = self._put(
             blobs, {"artifact_kind": "admission", "theory_version": model.version, "report": model.report}
         )
         proposed = {p["symbol"]: p["artifact"] for p in row["envelope"]["proposals"]}
         support = {}
+        previous_index = self._model.index
         for symbol, declaration in model.index.items():
             if symbol in proposed:
                 wrapper = read_json(row["blobs"][proposed[symbol]])
@@ -354,7 +361,7 @@ class Instance:
                     },
                 )
             else:
-                if self._model.index.get(symbol) != declaration:
+                if previous_index.get(symbol) != declaration:
                     raise Rejected("Unproposed changed declaration has no matching evidence support")
                 support[symbol] = self._support[symbol]
         return blobs, support
@@ -402,7 +409,8 @@ class Instance:
                 raise NotFound("Unknown local result")
             return thaw(read_json(self._results[result_id]))
 
-    def export_snapshot(self, *, state=None, budget=None):
+    def export_snapshot(self, *, state=None, budget=None, large=False):
+        from .artifact_views import copy_blobs
         from .snapshots import export_instance
 
         with self._lock:
@@ -410,24 +418,71 @@ class Instance:
                 "instance_id": self._instance_id,
                 "model": self._model,
                 "support": dict(self._support),
-                "blobs": dict(self._blobs),
+                "blobs": copy_blobs(self._blobs),
                 "lineage": _copy(self._lineage),
                 "policy": self._policy,
             }
-        return export_instance(pinned, state=state, budget=budget)
+            retained_report = getattr(self, "_snapshot_report", None)
+            if retained_report and retained_report[0] == self._model.version:
+                pinned["admission_root"] = retained_report[1]
+        return export_instance(pinned, state=state, budget=budget, large=large)
 
     @classmethod
-    def restore(cls, package, *, mode="backward", budget=None, **limits):
+    def _restore_checked(
+        cls, checked, mode, *, max_versions=128, max_records=1000, max_retained_bytes=67_108_864
+    ):
+        """Initialize ownership from this call's fully cold-validated snapshot.
+
+        Imported declarations already have exact checked origins. Creating new
+        authored origins only to overwrite them repeats validation and retains
+        unreachable payloads; it supplies no additional assurance.
+        """
+        from .artifact_views import copy_blobs
+
+        cls._validate_mode(mode)
+        if any(type(n) is not int or n < 1 for n in (max_versions, max_records, max_retained_bytes)):
+            raise InvalidIR("Library retention limits must be positive integers")
+        result = cls.__new__(cls)
+        result._lock = RLock()
+        result._instance_id = str(uuid4())
+        result._model = checked["model"]
+        result._models = {result._model.version: result._model}
+        result._mode, result._policy, result._epoch = mode, encode(checked["conformance"]), 0
+        result._max_versions, result._max_records, result._max_bytes = (
+            max_versions,
+            max_records,
+            max_retained_bytes,
+        )
+        result._receipts, result._results = {}, {}
+        result._sequence = 0
+        result._blobs = copy_blobs(checked["blobs"])
+        return result
+
+    @classmethod
+    def restore(cls, package, *, mode="backward", budget=None, retain_snapshot_report=False, **limits):
         from .snapshots import MAX_LINEAGE, validate_snapshot
 
         budget = budget if budget is not None else Budget()
         checked = validate_snapshot(package, budget=budget)
         if len(checked["lineage"]) >= MAX_LINEAGE:
             raise ResourceLimit("Snapshot restore would exceed lineage limit")
-        result = cls(
-            checked["model"].document(), mode=mode, policy=checked["conformance"], budget=budget, **limits
+        result = (
+            cls._restore_checked(checked, mode, **limits)
+            if retain_snapshot_report
+            else cls(
+                checked["model"].document(), mode=mode, policy=checked["conformance"], budget=budget, **limits
+            )
         )
-        result._blobs.update(checked["blobs"])
+        if retain_snapshot_report:
+            pass  # Exact imported payloads are already held by the checked view.
+        elif hasattr(checked["blobs"], "size"):
+            from .artifact_views import Overlay
+
+            # Fresh authored artifacts remain private; imported payloads remain
+            # in their receiver-owned immutable store for this view's lifetime.
+            result._blobs = Overlay(checked["blobs"], result._blobs)
+        else:
+            result._blobs.update(checked["blobs"])
         result._support = dict(checked["support"])
         result._lineage = [
             *checked["lineage"],
@@ -438,6 +493,8 @@ class Instance:
             },
         ]
         result._initial_state = _copy(checked["state"])
+        if retain_snapshot_report:
+            result._snapshot_report = (checked["model"].version, checked["manifest"]["admission_root"])
         result._check_retention(result._blobs)
         return result
 

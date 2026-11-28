@@ -44,6 +44,7 @@ NATIVE_PROMPT_VERSIONS = frozenset(
 def specification(task, catalog, requirements, source_policy):
     selected = task.get("material_manifest") is not None
     source_policy = dict(source_policy) if source_policy else source_policy
+    original_policy = dict(source_policy) if source_policy else None
     if selected and source_policy and source_policy.get("projection"):
         from ..temporal_evidence.legacy import is_catalog, view
 
@@ -58,6 +59,17 @@ def specification(task, catalog, requirements, source_policy):
         source_policy["catalog_selection"] = selection
         if is_catalog(projection):
             source_policy["projection"] = selected_catalog
+    if source_policy:
+        from ..temporal_evidence.capacity import source_context
+
+        bounded = source_context(original_policy, task["objective"] + " " + str(task["inputs"]))
+        for name in ("sources", "source_selection"):
+            if name in bounded:
+                source_policy[name] = bounded[name]
+        if not selected:
+            for name in ("projection", "catalog_selection"):
+                if name in bounded:
+                    source_policy[name] = bounded[name]
     return {
         "name": "adm_teaching_preparation",
         "prompt_version": PROMPT_VERSION if selected else LEGACY_PROMPT_VERSION,

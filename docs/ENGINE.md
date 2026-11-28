@@ -142,3 +142,5 @@ The reference tests import **stored reference-engine archives** for empty, tank,
 ## 8. Scope
 
 The finite core now supports the [Docker runtime](RUNTIME.md), with persistent initialization, local run recovery and Linux ARM64 Lean checks. The [application API](API.md) supplies public asynchronous requests and events. The console and supervised learning use those durable services. These services do not establish autonomous discovery, general theorem proving, external truth, long-running reliability or clustered Byzantine safety.
+
+The service uses a one-operation adapter over exact checked artifact views instead of retaining the complete history in a library `Instance`. Durable revisions, receipts and results live in owned SQLite stores. Consequently the library’s 128-version/1,000-record/64-MiB defaults do not cap service history. Leaf validators and algebraic semantics are shared; aggregate structures, streamed snapshots and complete locally preserved closures use the bounded [capacity contract](CAPACITY.md).

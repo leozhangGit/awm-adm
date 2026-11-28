@@ -639,7 +639,7 @@ def test_cancellable_supervisor_delivers_complete_input_to_slow_reader():
                 sys.executable,
                 "-I",
                 "-c",
-                "import time,sys,json; time.sleep(.3); data=json.load(sys.stdin); print(json.dumps({'ok':True,'value':len(data['payload'])}))",
+                "import time,sys,json; time.sleep(.3); data=json.load(sys.stdin); print(json.dumps({'ok':True,'value':len(data['task']['payload'])}))",
             ],
             **kwargs,
         )

@@ -176,10 +176,6 @@ def submit(c, root, kind, text, operation, reply_to=None):
                 raise Problem(
                     "connection_disabled", "Enable the connection in the AWM-ADM console to use Ask or Teach."
                 )
-            if len(state["work"]) >= 1024:
-                raise Problem(
-                    "state_full", "Archive the private completed-work journal before adding more work."
-                )
             previous = None
             if reply_to is not None:
                 prior = state["work"].get(reply_to)
@@ -213,10 +209,57 @@ def submit(c, root, kind, text, operation, reply_to=None):
         return present(c, c.bound(state), key, item)
 
 
-def work(c, root, work_id=None, *, cancel=False, query=None, after=0, revision=None):
+def work(
+    c,
+    root,
+    work_id=None,
+    *,
+    cancel=False,
+    query=None,
+    after=0,
+    revision=None,
+    change_receipt=None,
+    change_cursor=None,
+):
     with c.journal.project(root) as (state, save):
         c.checked_service(state)
         model = c.bound(state)
+        if change_receipt is not None or change_cursor is not None:
+            if not work_id or not change_receipt or cancel or query is not None or after or revision:
+                raise Problem(
+                    "invalid_read", "Choose one retained work and publication receipt to page its changes."
+                )
+            item = state["work"].get(operation_id(work_id))
+            if not item:
+                raise Problem("unknown_work", "This work is not in this project's journal.")
+            check_target(state, item)
+            receipt = next(
+                (
+                    r
+                    for r in (item.get("result", {}).get("teaching") or {}).get("admissions", [])
+                    if r.get("receipt_id") == change_receipt and r.get("classification") == "accepted"
+                ),
+                None,
+            )
+            if receipt is None:
+                raise Problem(
+                    "invalid_read", "Choose an accepted publication from this work's retained receipts."
+                )
+            page = c.client.changes(model["id"], change_receipt, change_cursor)
+            if (
+                page.get("adm_id") != model["id"]
+                or page.get("receipt_id") != change_receipt
+                or page.get("before_revision") != receipt.get("decision_revision")
+                or page.get("after_revision") != receipt.get("accepted_revision")
+            ):
+                raise Problem("wrong_result", "The change page does not match this publication's bindings.")
+            return {
+                "state": "changes",
+                "summary": "Historical checked publication changes. Continue with next_cursor until complete; a preview is not the full change set.",
+                "work_id": work_id,
+                "model": c.view(model),
+                "changes": page,
+            }
         if query is not None:
             if work_id or cancel or len(query) > 256 or type(after) is not int or after < 0:
                 raise Problem("invalid_read", "Use a bounded accepted-knowledge query or one work operation.")
@@ -230,7 +273,9 @@ def work(c, root, work_id=None, *, cancel=False, query=None, after=0, revision=N
         if work_id is None:
             if cancel:
                 raise Problem("invalid_cancel", "Select the work to cancel.")
-            records = list(state["work"].items())
+            from .journal import history
+
+            page = history(state["work"], after=after)
             return {
                 "state": "history",
                 "summary": "Retained work for this project; cached statuses may need a fresh read.",
@@ -243,10 +288,11 @@ def work(c, root, work_id=None, *, cancel=False, query=None, after=0, revision=N
                         "submitted_revision": item["revision"],
                         "accepted_references": item.get("accepted_references", []),
                     }
-                    for key, item in records[-20:]
+                    for key, item in reversed(page["items"])
                 ],
-                "total": len(records),
-                "complete": len(records) <= 20,
+                "total": page["total"],
+                "complete": page["complete"],
+                "next_cursor": page["next_cursor"],
             }
         item = state["work"].get(operation_id(work_id))
         if not item:

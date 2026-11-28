@@ -11,13 +11,17 @@ export function CreateModel({
   busy,
 }: {
   onClose: () => void;
-  onCreate: (name: string, mode: string, snapshot?: Json) => Promise<void>;
+  onCreate: (
+    name: string,
+    mode: string,
+    snapshot?: Json | File,
+  ) => Promise<void>;
   busy: boolean;
 }) {
   const [name, setName] = useState(""),
     [mode, setMode] = useState("backward"),
     [kind, setKind] = useState("empty"),
-    [snapshot, setSnapshot] = useState<Json | undefined>(),
+    [snapshot, setSnapshot] = useState<Json | File | undefined>(),
     [error, setError] = useState("");
   return (
     <section className="panel create-panel" aria-label="Create a domain model">
@@ -86,17 +90,23 @@ export function CreateModel({
           </p>
         ) : (
           <>
-            <label htmlFor="snapshot-file">Snapshot JSON file</label>
+            <label htmlFor="snapshot-file">Snapshot file (.adm or JSON)</label>
             <input
               id="snapshot-file"
               type="file"
-              accept="application/json,.json"
+              accept="application/json,application/octet-stream,.json,.adm"
               onChange={async (e) => {
                 const file = e.target.files?.[0];
                 e.target.value = "";
                 if (file)
                   try {
-                    setSnapshot(await readJsonFile(file));
+                    if (file.name.toLowerCase().endsWith(".adm")) {
+                      if (file.size > 2_415_919_104)
+                        throw Error(
+                          "Snapshot exceeds the supported archive size.",
+                        );
+                      setSnapshot(file);
+                    } else setSnapshot(await readJsonFile(file));
                     setError("");
                   } catch (err) {
                     setError((err as Error).message);

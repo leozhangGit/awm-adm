@@ -50,11 +50,11 @@ def correction(p, prefix="quota"):
     )
 
 
-def update(prefix="quota", tamper=False, invariant=False, retain=True):
+def update(prefix="quota", tamper=False, invariant=False, retain=False):
     definitions = {prefix + ".ceiling": {"body": wire_expression(literal(3))}}
     if retain:
         definitions.update({prefix + ".permits": None, prefix + ".empty_ok": None})
-    if invariant:
+    if invariant and retain:
         definitions[prefix + ".bounded"] = None
     if tamper:
         definitions[prefix + ".permits"] = {"body": wire_expression(literal(True))}
@@ -116,11 +116,8 @@ def test_forward_preserves_transitive_dependents_and_backward_still_refuses(rig,
     key, uid = preparation(rt, gw, key, mutate=lambda p: correction(p, prefix))
     child = task(rt, key, uid)["specification"]["children"][0]
     assert set(child["preserve_declarations"]) == {prefix + ".permits", prefix + ".empty_ok"}
-    assert set(child["acquisition_contract"]["required_symbols"]) == {
-        prefix + ".ceiling",
-        prefix + ".permits",
-        prefix + ".empty_ok",
-    }
+    assert set(child["acquisition_contract"]["required_symbols"]) == {prefix + ".ceiling"}
+    assert child["preservation_profile"] == "adm-local-preservation/1"
     pump(rt, key, uid, lambda _: has_ready(rt))
     reply(rt, update(prefix))  # Provider supplies only the requested change.
     done = finish_explanation(rt, key, uid)
@@ -186,7 +183,7 @@ def test_preservation_never_accepts_provider_rewrite_or_invalid_dependent(rig, k
     assert all(r["status"] != "accepted" for r in ep["receipts"])
     diagnostic = dumps(ep).decode()
     assert (
-        "Unrequested dependent definitions must remain unchanged"
+        "Unexpected structured object fields"
         if kind == "provider_rewrite"
         else "Assertion has a counterexample"
     ) in diagnostic
@@ -268,7 +265,9 @@ def test_overlapping_corrections_must_be_atomic_and_explicit_dependents_can_chan
     p["children"][0]["interfaces"].update(p["children"].pop()["interfaces"])
     retained = preserve_dependents(inst.model, p, Budget())
     assert set(retained[0]) == {"quota.empty_ok"}
-    assert set(p["children"][0]["interfaces"]) == dependent_closure(inst.model, {"quota.ceiling"}, Budget())
+    assert set(p["children"][0]["interfaces"]) | set(retained[0]) == dependent_closure(
+        inst.model, {"quota.ceiling"}, Budget()
+    )
 
 
 def test_post_publication_failure_is_partial_and_records_the_unfinished_stage(rig, monkeypatch):

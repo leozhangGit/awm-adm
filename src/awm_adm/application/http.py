@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import time
 from typing import Literal
 
@@ -80,6 +81,10 @@ CODES = {
     "invalid_input": 422,
     "invalid_limits": 422,
     "catalog_capacity_exceeded": 422,
+    "capacity_exceeded": 422,
+    "index_pending": 503,
+    "stale_cursor": 409,
+    "representation_required": 413,
     "settings_conflict": 409,
     "invalid_settings": 422,
 }
@@ -116,6 +121,10 @@ def error_response(code, status=None):
         "invalid_input": "Input does not match the API contract",
         "invalid_limits": "Requested limits exceed configured caps",
         "catalog_capacity_exceeded": "The accumulated predicate catalog exceeds its configured limit",
+        "capacity_exceeded": "This operation exceeds a configured capacity; accepted knowledge is unchanged",
+        "index_pending": "Accepted knowledge indexes need checked reconstruction; knowledge is not empty",
+        "stale_cursor": "This cursor belongs to a different revision or collection",
+        "representation_required": "Use the paged knowledge/artifact interfaces or a streamed snapshot transfer for this model",
         "settings_conflict": "Settings changed in another window. Reload current settings before saving",
         "invalid_settings": "These values exceed the configured workflow bounds. Use smaller limits",
         "unsupported": "Operation is unsupported",
@@ -170,6 +179,16 @@ class Boundary:
         ):
             if headers.get("sec-fetch-site") == "cross-site":
                 return await error_response("forbidden")(scope, receive, send)
+            # Only the owned snapshot chunk endpoint accepts binary data. All
+            # origin/peer fences above apply equally to this bounded transport.
+            binary = (
+                scope["method"] == "PUT"
+                and re.fullmatch(r"/api/v1/snapshot-transfers/transfer-[0-9a-f-]{36}/bytes", scope["path"])
+                is not None
+            )
+            from ..capacity.transfers import CHUNK
+
+            maximum = CHUNK if binary else self.maximum
             chunks = []
             size = 0
             while True:
@@ -177,16 +196,18 @@ class Boundary:
                 if message["type"] == "http.disconnect":
                     return
                 size += len(message.get("body", b""))
-                if size > self.maximum:
+                if size > maximum:
                     return await error_response("invalid_input", 413)(scope, receive, send)
                 chunks.append(message)
                 if not message.get("more_body", False):
                     break
             if size:
-                if headers.get("content-type", "").split(";")[0] != "application/json":
+                media_type = "application/octet-stream" if binary else "application/json"
+                if headers.get("content-type", "").split(";")[0] != media_type:
                     return await error_response("invalid_input", 415)(scope, receive, send)
                 try:
-                    decode(b"".join(c.get("body", b"") for c in chunks))
+                    if not binary:
+                        decode(b"".join(c.get("body", b"") for c in chunks))
                 except ValueError:
                     return await error_response("invalid_input", 400)(scope, receive, send)
             original = receive
@@ -359,34 +380,43 @@ def attach(app, runtime, *, ingress=()):
         auth.require(request, adm)
         # Return the already admitted policy artifact without re-running semantics.
         from ..engine.data import read_json, thaw
-        from ..runtime.protocol import unpack
 
-        revision = store.revision(adm)
-        package = unpack(revision["snapshot"])
-        manifest = thaw(read_json(package.manifest))
-        entry = next(e for e in manifest["files"] if e["role"] == "conformance")
-        return {
-            "policy": thaw(read_json(package.files[entry["path"]])),
-            "policy_epoch": revision["context"]["policy_epoch"],
-        }
+        with store.artifact_view(adm) as view:
+            return {
+                "policy": thaw(read_json(view.repo.get(view.metadata["conformance_root"]))),
+                "policy_epoch": view.context["policy_epoch"],
+            }
 
     @router.get("/adms/{adm}/model")
     def model(request: HTTPRequest, adm: str, revision: str | None = None):
         auth.require(request, adm)
-        from ..engine.data import read_json, thaw
-        from ..runtime.protocol import unpack
+        import json
 
-        pinned = store.revision(adm, revision)
-        package = unpack(pinned["snapshot"])
-        manifest = thaw(read_json(package.manifest))
-        artifacts = [
-            {
-                "digest": entry["digest"],
-                "role": entry["role"],
-                "value": thaw(read_json(package.files[entry["path"]])),
-            }
-            for entry in manifest["files"]
-        ]
+        from ..runtime.protocol import RuntimeFault
+
+        with store.artifact_view(adm, revision) as view:
+            # The legacy all-in-one response duplicates declaration bodies. Its
+            # small byte boundary is explicit; pages remain available above it.
+            size = view.db.execute(
+                "SELECT coalesce(sum(bytes),0) FROM model_inventories WHERE manifest=?",
+                (view.manifest,),
+            ).fetchone()[0]
+            if size > 2_097_152:
+                raise RuntimeFault(
+                    "representation_required", "Use /knowledge and /artifacts pages for this model"
+                )
+            artifacts = [
+                {
+                    "digest": row["digest"],
+                    "role": row["role"],
+                    "value": json.loads(view.repo.get(row["digest"])),
+                }
+                for row in view.db.execute(
+                    "SELECT digest,role FROM model_inventories WHERE manifest=? ORDER BY position",
+                    (view.manifest,),
+                )
+            ]
+            pinned = {"revision_id": view.revision, "context": view.context}
         return {
             "revision_id": pinned["revision_id"],
             "context": pinned["context"],
@@ -446,7 +476,7 @@ def attach(app, runtime, *, ingress=()):
     @router.get("/adms/{adm}/versions/{uid}")
     def version(request: HTTPRequest, adm: str, uid: str):
         auth.require(request, adm)
-        return {k: v for k, v in store.revision(adm, uid).items() if k != "snapshot"}
+        return store.revision(adm, uid, include_snapshot=False)
 
     @router.post("/adms/{adm}/requests", status_code=202, response_model=RequestView)
     def submit(request: HTTPRequest, adm: str, body: Request):
@@ -576,6 +606,9 @@ def attach(app, runtime, *, ingress=()):
     from ..interaction.http import attach as interaction_routes
 
     interaction_routes(router, auth, runtime)
+    from ..capacity.http import attach as capacity_routes
+
+    capacity_routes(router, auth, runtime)
     from ..language.http import public as language_routes
 
     language_routes(router, auth, runtime.language)

@@ -3,7 +3,6 @@
 import base64
 
 from ..engine import (
-    Instance,
     build_candidate,
     construction,
     construction_format,
@@ -12,7 +11,6 @@ from ..engine import (
 )
 from ..engine.acquisition import check_proposal, validate_contract
 from ..engine.candidates import CandidatePackage
-from ..engine.data import thaw
 from ..engine.diagnostics import bounded, capture
 from ..engine.errors import ADMError
 from ..providers.wire import make_wire, provenance, specification
@@ -54,20 +52,37 @@ def compute(task, budget):
         }
     draft = task.get("draft") or (construction.seed(contract) if body["construction"] else None)
     retained = preservation.bodies(body, base, contract, budget)
+    local_preservation = body["task"].get("preservation_profile") == preservation.PROFILE
     if retained:
         if not body["construction"]:
             raise ValueError("Dependent preservation requires private construction")
-        if not task.get("draft"):
+        if not local_preservation and not task.get("draft"):
             draft = preservation.seed(draft, retained, base, contract, budget)
-        preservation.check(draft, retained)
+        if not local_preservation:
+            preservation.check(draft, retained)
     if operation == "learning_prepare":
         context = {
             "task": {**body["task"], "acquisition_contract": contract},
             "accepted_theory": base.version,
             "feedback": task.get("feedback", []),
         }
+        if local_preservation:
+            context["task"] = {
+                k: v
+                for k, v in context["task"].items()
+                if k not in {"preserve_declarations", "preservation_instructions"}
+            }
+            context["task"]["local_preservation"] = {
+                "count": len(retained),
+                "instruction": "Propose only the requested interfaces. The receiver will preserve unchanged accepted dependent definitions locally and revalidate the complete candidate.",
+            }
         if body["disclose_model"]:
-            context["model"] = base.document()
+            if local_preservation:
+                context["model"], context["model_selection"] = preservation.selected_model(
+                    base, contract, budget
+                )
+            else:
+                context["model"] = base.document()
         if draft:
             context["construction"] = construction.view(draft, contract)
         spec = specification(context, construction=body["construction"])
@@ -101,7 +116,8 @@ def compute(task, budget):
                 merged = construction.merge(
                     draft, {"draft": value["draft"], "evidence": [evidence]}, contract, budget
                 )
-                preservation.check(merged, retained)
+                if not local_preservation:
+                    preservation.check(merged, retained)
                 draft = merged
                 construction.complete(draft, contract, base, budget)
                 declarations, retractions = draft["declarations"], draft["retractions"]
@@ -118,7 +134,14 @@ def compute(task, budget):
             from ..teaching.intent import attach as attach_intent
             from ..teaching.intent import retain_support
 
-            sources, support = retain_support(checked, retained, sources, support)
+            if local_preservation and len(retained) <= 32:
+                declarations, sources, support = preservation.assemble(
+                    declarations, retained, sources, support, base
+                )
+            referenced_preservation = local_preservation and len(retained) > 32
+            sources, support = retain_support(
+                checked, {} if referenced_preservation else retained, sources, support
+            )
 
             sources, support = attach_intent(
                 task.get("teaching_intent"), declarations, retained, sources, support
@@ -135,6 +158,9 @@ def compute(task, budget):
                 "status": "complete",
                 "package": transport(candidate),
                 "preview": {"declarations": declarations, "retractions": retractions},
+                "local_preservation": preservation.binding(base, retained)
+                if referenced_preservation
+                else None,
                 "draft": draft,
                 "diagnostic": diagnostic,
                 "work": budget.used,
@@ -149,19 +175,14 @@ def compute(task, budget):
     if operation == "learning_admit":
         current = validate_snapshot(unpack(task["current_snapshot"]), budget=budget)
         context = task["context"]
-        instance = Instance(
-            current["model"].document(), mode=context["mode"], policy=current["conformance"], budget=budget
-        )
-        # Restore an owned revision, not a new snapshot-derived instance. Historical
-        # origins and lineage remain immutable; only the new receipt gains support.
-        instance._instance_id = context["instance_id"]
-        instance._epoch = context["policy_epoch"]
-        instance._sequence = task["receipt_sequence"] - 1
-        instance._blobs = dict(current["blobs"])
-        instance._support = dict(current["support"])
-        instance._lineage = thaw(current["lineage"])
+        from ..runtime.resume import owned_instance
+
+        instance = owned_instance(current, context, task["receipt_sequence"])
         instance._models[base.version] = base
-        instance.receive(package(task["package"]), review_required=False)
+        incoming = package(task["package"])
+        if local_preservation and len(retained) > 32:
+            incoming = preservation.expand(incoming, checked, retained, budget)
+        instance.receive(incoming, review_required=False)
         decision = instance.decide_next(budget=budget)
         result = {
             "status": decision["status"],
@@ -180,7 +201,7 @@ def compute(task, budget):
             projected(after, budget)
             result["effects"] = publication_effects(current, instance, budget)
             result.update(
-                snapshot=pack(instance.export_snapshot(budget=budget)),
+                snapshot=pack(instance.export_snapshot(budget=budget, large=True), budget=budget),
                 context=instance.info(),
                 work=budget.used,
             )

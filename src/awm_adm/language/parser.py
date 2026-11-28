@@ -5,7 +5,7 @@ import re
 
 from ..engine import types as ty
 from ..engine.artifacts import digest
-from ..engine.data import encode, read_json
+from ..engine.data import encode, read_json, thaw
 from ..engine.errors import ADMError, KnowledgeGap, ResourceLimit
 from ..wire import decode
 from .models import Vocabulary
@@ -53,16 +53,18 @@ def json_prefix(text):
     return value, text[end:].strip()
 
 
-def catalog(model, metadata, budget):
+def catalog(model, metadata, budget, *, utterance="", selection=None):
     vocabulary = Vocabulary.model_validate(metadata).model_dump()
-    declarations = model.document()["declarations"]
+    declarations, modules = vocabulary_environment(model, budget)
     # Bodies, evidence and provider credentials are never language-catalog fields.
     entries = {
-        symbol: {
-            k: value
-            for k, value in d.items()
-            if k in {"kind", "type", "params", "returns", "state", "parameters"}
-        }
+        symbol: thaw(
+            {
+                k: value
+                for k, value in d.items()
+                if k in {"kind", "type", "params", "returns", "state", "parameters"}
+            }
+        )
         for symbol, d in declarations.items()
         if d["kind"] in {"type", "function", "transition", "goal"}
     }
@@ -70,18 +72,38 @@ def catalog(model, metadata, budget):
     body = {
         "profile": PROFILE,
         "declarations": entries,
-        "modules": model.capabilities(budget=budget)["modules"],
+        "modules": modules,
         "vocabulary": vocabulary,
     }
-    if len(encode(body)) > 262144:
-        raise ResourceLimit("Language catalog exceeds 256 KiB")
+    if selection is not None or len(entries) > 256 or len(encode(body)) > 262144:
+        from .selection import select
+
+        selected, vocabulary, modules, binding = select(
+            entries, vocabulary, modules, model.version, budget, utterance=utterance, selection=selection
+        )
+        body = {
+            **body,
+            "declarations": selected,
+            "vocabulary": vocabulary,
+            "modules": modules,
+            "selection": binding,
+        }
     return {**body, "digest": digest(encode(body))}
 
 
-def validate_vocabulary(model, metadata, budget):
+def vocabulary_environment(model, budget):
+    declarations = (
+        model.declarations_view if hasattr(model, "declarations_view") else model.document()["declarations"]
+    )
+    budget.tick(len(declarations) + 1)
+    return declarations, sorted({s.rsplit(".", 1)[0] for s in declarations})
+
+
+def validate_vocabulary(model, metadata, budget, *, environment=None):
     value = Vocabulary.model_validate(metadata).model_dump()
-    declarations = model.document()["declarations"]
-    modules = model.capabilities(budget=budget)["modules"]
+    declarations, modules = environment if environment is not None else vocabulary_environment(model, budget)
+    if not isinstance(modules, (set, frozenset)):
+        modules = set(modules)
     for alias, targets in value["aliases"].items():
         budget.tick()
         if not targets or len(targets) > 16 or len(set(targets)) != len(targets):
@@ -135,6 +157,10 @@ def resolve(name, cat, kinds, *, module=None):
     if "." in name:
         if name in declarations:
             raise Clarify("The named declaration has a different kind or module.")
+        if cat.get("selection", {}).get("complete") is False:
+            raise Clarify(
+                "That declaration is outside this selected context. Narrow the question or inspect the accepted catalog; absence here is not missing knowledge."
+            )
         raise Clarify(
             "The specified declaration is missing. Learning requires a separate task and budget.",
             status="needs_learning",

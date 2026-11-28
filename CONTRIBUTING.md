@@ -27,10 +27,10 @@ Without this variable, real-Lean tests explicitly skip. Skips do not establish p
 For an offline container test run:
 
 ```sh
-docker build --target test -t awm-adm-test:0.4.0 -f deploy/Dockerfile .
+docker build --target test -t awm-adm-test:0.5.0 -f deploy/Dockerfile .
 docker run --rm --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges --pids-limit 256 --memory 5g --cpus 3 \
-  --tmpfs /tmp:rw,size=1073741824,mode=1777 awm-adm-test:0.4.0
+  --tmpfs /tmp:rw,size=1073741824,mode=1777 awm-adm-test:0.5.0
 ```
 
 The test image is separate from normal runtime volumes. Automated provider tests use synthetic/recorded responses; no API key is needed.
@@ -57,8 +57,8 @@ Ordinary chat shows readable outcomes; exact payloads and bindings remain in the
 ## Source release
 
 ```sh
-python3 scripts/export_release.py /absolute/new/path/awm-adm-0.4.0
-python3 scripts/export_release.py /absolute/new/path/awm-adm-0.4.0 --verify
+python3 scripts/export_release.py /absolute/new/path/awm-adm-0.5.0
+python3 scripts/export_release.py /absolute/new/path/awm-adm-0.5.0 --verify
 ```
 
 The exporter includes an explicit public file set, excludes private stores/caches/credentials and records a SHA-256 inventory. It rejects source symlinks. This inventory is an integrity check, not a signature or proof of tests. Build/install from an exported directory without depending on files beside this repository.

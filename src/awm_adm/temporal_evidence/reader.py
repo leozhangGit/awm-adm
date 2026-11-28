@@ -5,7 +5,7 @@ from ..engine.artifacts import digest
 from ..engine.data import encode, read_json, thaw
 from ..engine.errors import InvalidIR
 from ..sources.models import Projection
-from .identity import address, descriptor_key, property_key, relation, resolve, scope_key
+from .identity import address, descriptor_key, resolve, scope_key
 from .legacy import entry as legacy_entry
 from .legacy import scope as legacy_scope
 from .legacy import series as legacy_series
@@ -96,7 +96,7 @@ def read(checked, budget, legacy):
         raw[: span["start_byte"]].decode()
         raw[span["start_byte"] : span["end_byte"]].decode()
         raw[span["end_byte"] :].decode()
-        if encode(checked["model"].document()["declarations"][symbol]) != encode(declaration(p, f)):
+        if encode(checked["model"].declaration(symbol)) != encode(declaration(p, f)):
             raise InvalidIR("Temporal metadata differs from executable value")
         result[symbol] = {
             **e,
@@ -112,18 +112,8 @@ def read(checked, budget, legacy):
 
 
 def validate_consistency(entries, budget):
-    rows = list(entries.values())
-    if all(e.get("legacy") is not None for e in rows):
+    from .index import validate
+
+    if all(e.get("legacy") is not None for e in entries.values()):
         return
-    for i, a in enumerate(rows):
-        for b in rows[:i]:
-            if a.get("legacy") is not None and b.get("legacy") is not None:
-                continue
-            budget.tick()
-            if a["claim"]["predicate"] == b["claim"]["predicate"] and a["series"] != b["series"]:
-                raise InvalidIR("Conflicting semantic descriptors for one predicate")
-            if property_key(a["claim"], a["series"]) != property_key(b["claim"], b["series"]):
-                continue
-            r = relation(a["claim"], a["series"], b["claim"], b["series"])
-            if r in ("same", "overlap") and a["claim"]["value"] != b["claim"]["value"]:
-                raise InvalidIR("Conflicting temporal assertions in accepted support")
+    validate(entries, budget)

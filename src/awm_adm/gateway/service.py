@@ -29,10 +29,13 @@ class Gateway:
                 "public_key": self.store.public,
                 "acknowledgments": self.acknowledgments,
                 "deletion_acknowledgments": self.deletion_acknowledgments,
+                "storage": self.store.storage_report(),
             },
         )
         self.acknowledgments = []
         self.deletion_acknowledgments = []
+        if "storage" in response:
+            self.store.configure_storage(response["storage"])
         for grant in response.get("deletions", []):
             self.store.forget(grant)
             self.deletion_acknowledgments.append(grant)

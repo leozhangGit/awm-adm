@@ -144,3 +144,9 @@ Recorded-provider reaffirmation regressions cover unchanged definitions in both 
 ## Trusted container access
 
 `tests/test_trusted_clients.py` checks configuration defaults and rejection, paired Host/socket-peer admission, browser and forwarded-header rejection, body limits, workspace operations and separate private authentication. Rehearse actual Docker transport only on a disposable installation: a configured private-network client must succeed, a different subnet must receive 403, and host loopback must remain usable. The [deployment guide](TRUSTED_CLIENTS.md) supplies the opt-in topology; tests make no provider calls.
+
+## Capacity verification
+
+Offline capacity tests cover captured policies, concurrent reservations, lower growth settings, exact artifact migration, derived-index corruption, bounded cursors, receiver-owned compute handles, streamed transfer/restore, cumulative maintenance budgets, complete dependency closure and retained-history/journal migration. Temporal index outcomes are compared with an independent exhaustive small-case oracle.
+
+A structural maximum is enabled only after representative positive workloads complete within the supported process/container bounds. Actual large-byte archives, artifact-count boundaries and mixed count/byte workloads supplement unit tests; mocked arithmetic is not a scale measurement. Ordinary query/proof complexity remains independently bounded. Backup format ceilings do not claim measured maximum-volume recovery performance. No capacity test requires an account key or live provider call.

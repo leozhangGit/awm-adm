@@ -49,7 +49,15 @@ def artifact_path(key):
 def unpack_snapshot(package, budget):
     if not isinstance(package, SnapshotPackage) or type(package.manifest) is not bytes:
         raise InvalidIR("Expected a SnapshotPackage with exact manifest bytes")
-    manifest = thaw(read_json(package.manifest))
+    from .streams import StreamPackage
+    from .structural import MAX_INVENTORY, MAX_STRUCTURE_BYTES, read_structure
+
+    streamed = isinstance(package, StreamPackage)
+    manifest = (
+        read_structure(package.manifest, "snapshot_manifest")
+        if streamed
+        else thaw(read_json(package.manifest))
+    )
     shape(
         manifest,
         (
@@ -92,7 +100,9 @@ def unpack_snapshot(package, budget):
         hash_id(manifest["state_root"])
     if manifest["source_theory_version"] != manifest["theory_root"]:
         raise InvalidIR("Snapshot theory identity differs from its root")
-    if not isinstance(manifest["files"], list) or not 1 <= len(manifest["files"]) <= MAX_FILES:
+    if not isinstance(manifest["files"], list) or not 1 <= len(manifest["files"]) <= (
+        MAX_INVENTORY if streamed else MAX_FILES
+    ):
         raise ResourceLimit("Invalid snapshot file count")
     if not isinstance(package.files, Mapping):
         raise InvalidIR("Snapshot files must map paths to exact bytes")
@@ -109,16 +119,45 @@ def unpack_snapshot(package, budget):
         data = package.files.get(path)
         if type(data) is not bytes or type(entry["bytes"]) is not int or len(data) != entry["bytes"]:
             raise InvalidIR("Missing snapshot file or incorrect byte count", path=path)
-        if len(data) > MAX_BYTES or digest(data) != key:
+        aggregate = streamed and key in {manifest["theory_root"], manifest["provenance_root"]}
+        if len(data) > (MAX_STRUCTURE_BYTES if aggregate else MAX_BYTES) or digest(data) != key:
             raise InvalidIR("Snapshot file size or digest mismatch", path=path)
         total += len(data)
-        if total > MAX_SNAPSHOT_BYTES:
-            raise ResourceLimit("Snapshot exceeds 32 MB")
+        if total > (2_147_483_648 + MAX_STRUCTURE_BYTES if streamed else MAX_SNAPSHOT_BYTES):
+            raise ResourceLimit("Snapshot exceeds its payload allowance")
         paths.add(path)
-        blobs[key], roles[key] = data, entry["role"]
+        blobs[key], roles[key] = (path if streamed else data), entry["role"]
     if paths != set(package.files):
         raise InvalidIR("Unlisted snapshot file")
+    if streamed:
+        blobs = SnapshotBlobs(package.files, blobs)
     return manifest, blobs, roles
+
+
+class SnapshotBlobs(Mapping):
+    """Digest lookup over a receiver-owned streamed package, with no payload copies."""
+
+    def __init__(self, files, paths):
+        self.files, self.paths = files, paths
+
+    def __getitem__(self, key):
+        return self.files[self.paths[key]]
+
+    def __iter__(self):
+        return iter(self.paths)
+
+    def __len__(self):
+        return len(self.paths)
+
+    def size(self, key):
+        path = self.paths[key]
+        return self.files.size(path) if hasattr(self.files, "size") else len(self.files[path])
+
+    def total_bytes(self):
+        return sum(self.size(key) for key in self.paths)
+
+    def open_blob(self, key):
+        return self.files.open(self.paths[key])
 
 
 def validate_snapshot(package, *, budget=None):
@@ -133,6 +172,14 @@ def validate_snapshot(package, *, budget=None):
         if roles.get(key) != role:
             raise InvalidIR("Missing snapshot dependency or incorrect role", artifact=key, role=role)
         used.add(key)
+        from .streams import StreamPackage
+        from .structural import read_structure
+
+        if isinstance(package, StreamPackage):
+            if key == manifest["theory_root"] and role == "theory":
+                return read_structure(blobs[key], "theory")
+            if key == manifest["provenance_root"] and role == "provenance":
+                return read_structure(blobs[key], "snapshot_provenance")
         return thaw(read_json(blobs[key]))
 
     root = take(manifest["theory_root"], "theory")
@@ -206,7 +253,7 @@ def validate_snapshot(package, *, budget=None):
         elif origin.get("kind") != "authored":
             raise InvalidIR("Unsupported declaration provenance")
         shape(origin, fields)
-        if origin["artifact_kind"] != "origin" or origin["declaration"] != model.index[symbol]:
+        if origin["artifact_kind"] != "origin" or origin["declaration"] != model.declaration_digest(symbol):
             raise InvalidIR("Provenance refers to a different declaration")
         identifier(origin["source_instance_id"])
         check_report(origin["admission"])
@@ -258,23 +305,33 @@ def validate_snapshot(package, *, budget=None):
     }
 
 
-def export_instance(pinned, *, state=None, budget=None):
+def export_instance(pinned, *, state=None, budget=None, large=False):
     """Package one atomically captured model/support view; no operational authority."""
     budget = budget if budget is not None else Budget()
     model = pinned["model"]
-    blobs, roles = {}, {}
+    from .artifact_views import Overlay, Paths
+    from .streams import StreamPackage
+    from .structural import MAX_INVENTORY, read_structure
+
+    # Large export retains references to already-owned bytes. Only new manifest,
+    # provenance and admission artifacts are added to the private overlay.
+    blobs, roles = (Overlay(pinned["blobs"]) if large else {}), {}
     total = 0
 
     def add(data, role):
         nonlocal total
         budget.tick()
         key = digest(data)
-        if key not in blobs:
+        if key not in roles:
             total += len(data)
         if key in roles and roles[key] != role:
             raise InvalidIR("Snapshot artifact has inconsistent roles")
-        blobs[key], roles[key] = data, role
-        if len(blobs) > MAX_FILES or total > MAX_SNAPSHOT_BYTES:
+        if not large or key not in pinned["blobs"]:
+            blobs[key] = data
+        roles[key] = role
+        if len(roles) > (MAX_INVENTORY if large else MAX_FILES) or total > (
+            2_147_483_648 if large else MAX_SNAPSHOT_BYTES
+        ):
             raise ResourceLimit("Snapshot closure exceeds limits")
         return key
 
@@ -283,7 +340,7 @@ def export_instance(pinned, *, state=None, budget=None):
         if data is None or digest(data) != key:
             raise StorageError("Missing or corrupt snapshot support", artifact=key)
         add(data, role)
-        return thaw(read_json(data))
+        return read_structure(data, "theory") if large and key == model.version else thaw(read_json(data))
 
     take(model.version, "theory")
     for key in model.index.values():
@@ -292,15 +349,24 @@ def export_instance(pinned, *, state=None, budget=None):
         raise StorageError("Snapshot support does not cover the pinned theory")
     for symbol, key in pinned["support"].items():
         origin = take(key, "provenance")
-        if origin["declaration"] != model.index[symbol]:
+        if origin["declaration"] != model.declaration_digest(symbol):
             raise StorageError("Snapshot origin differs from pinned declaration")
         take(origin["admission"], "admission")
         for key in origin["evidence"]:
             take(key, "evidence")
-    report_key = add(
-        encode({"artifact_kind": "admission", "theory_version": model.version, "report": model.report}),
-        "admission",
-    )
+    if pinned.get("admission_root") is not None:
+        # Keep an already cold-checked historical report for the same theory.
+        # Export still rechecks the entire package below. This record never
+        # imports proof status, nor encodes the work cost of the current attempt.
+        report_key = pinned["admission_root"]
+        report = take(report_key, "admission")
+        if report.get("theory_version") != model.version:
+            raise InvalidIR("Retained admission record belongs to another theory")
+    else:
+        report_key = add(
+            encode({"artifact_kind": "admission", "theory_version": model.version, "report": model.report}),
+            "admission",
+        )
     provenance_key = add(
         encode(
             {
@@ -349,11 +415,20 @@ def export_instance(pinned, *, state=None, budget=None):
         "admission_root": report_key,
         "conformance_root": policy_key,
         "files": [
-            {"path": artifact_path(key), "digest": key, "bytes": len(data), "role": roles[key]}
-            for key, data in sorted(blobs.items())
+            {
+                "path": artifact_path(key),
+                "digest": key,
+                "bytes": blobs.size(key) if large else len(blobs[key]),
+                "role": roles[key],
+            }
+            for key in sorted(roles)
         ],
     }
-    package = SnapshotPackage(encode(manifest), {artifact_path(k): v for k, v in blobs.items()})
+    package = (
+        StreamPackage(encode(manifest), Paths(blobs, {e["path"]: e for e in manifest["files"]}))
+        if large
+        else SnapshotPackage(encode(manifest), {artifact_path(k): v for k, v in blobs.items()})
+    )
     validate_snapshot(package, budget=budget)
     return package
 

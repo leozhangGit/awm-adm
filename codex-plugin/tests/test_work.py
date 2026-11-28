@@ -68,6 +68,53 @@ class WorkTests(unittest.TestCase):
         self.c.project(self.path)
 
     # Binding scenarios are already tested by BindingTests, whose fixture is deliberately reused.
+    def test_change_page_is_read_only_and_bound_to_retained_publication(self):
+        self.c.teach(self.path, text="Keep this rule", operation="one")
+        message = next(iter(self.service.messages.values()))
+        receipt, before, after = str(uuid4()), str(uuid4()), str(uuid4())
+        message.update(
+            status="succeeded",
+            teaching={
+                "admissions": [
+                    {
+                        "receipt_id": receipt,
+                        "classification": "accepted",
+                        "decision_revision": before,
+                        "accepted_revision": after,
+                    }
+                ]
+            },
+        )
+        self.c.work(self.path, work_id="one")
+        count = self.service.post_count
+        seen = []
+
+        def changes(model, identifier, cursor):
+            seen.append(cursor)
+            return {
+                "adm_id": model,
+                "receipt_id": identifier,
+                "before_revision": before,
+                "after_revision": after,
+                "items": [],
+                "total": 101,
+                "complete": bool(cursor),
+                "next_cursor": None if cursor else "next",
+            }
+
+        self.service.changes = changes
+        page = self.c.work(self.path, work_id="one", change_receipt=receipt)
+        self.assertFalse(page["changes"]["complete"])
+        self.assertTrue(
+            self.c.work(self.path, work_id="one", change_receipt=receipt, change_cursor="next")["changes"][
+                "complete"
+            ]
+        )
+        self.assertEqual(seen, [None, "next"])
+        self.assertEqual(self.service.post_count, count)
+        with self.assertRaises(Problem):
+            self.c.work(self.path, work_id="one", change_receipt=str(uuid4()))
+
     def test_recovery_after_lost_reply_and_revision_change_is_one_service_message(self):
         self.service.lose_submit = True
         with self.assertRaises(Problem):

@@ -28,9 +28,131 @@
       "title": "CallPolicy",
       "type": "object"
     },
+    "CapacityPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "active_work_bytes": {
+          "default": 67108864,
+          "maximum": 1073741824,
+          "minimum": 1024,
+          "title": "Active Work Bytes",
+          "type": "integer"
+        },
+        "active_work_items": {
+          "default": 1000,
+          "maximum": 100000,
+          "minimum": 1,
+          "title": "Active Work Items",
+          "type": "integer"
+        },
+        "artifacts": {
+          "default": 524288,
+          "maximum": 524288,
+          "minimum": 1,
+          "title": "Artifacts",
+          "type": "integer"
+        },
+        "declarations": {
+          "default": 65536,
+          "maximum": 65536,
+          "minimum": 1,
+          "title": "Declarations",
+          "type": "integer"
+        },
+        "entities": {
+          "default": 65536,
+          "maximum": 65536,
+          "minimum": 1,
+          "title": "Entities",
+          "type": "integer"
+        },
+        "facts": {
+          "default": 65536,
+          "maximum": 65536,
+          "minimum": 1,
+          "title": "Facts",
+          "type": "integer"
+        },
+        "installation_storage_bytes": {
+          "default": 68719476736,
+          "maximum": 1099511627776,
+          "minimum": 1048576,
+          "title": "Installation Storage Bytes",
+          "type": "integer"
+        },
+        "language_entries": {
+          "default": 65536,
+          "maximum": 65536,
+          "minimum": 1,
+          "title": "Language Entries",
+          "type": "integer"
+        },
+        "model_storage_bytes": {
+          "default": 17179869184,
+          "maximum": 107374182400,
+          "minimum": 1048576,
+          "title": "Model Storage Bytes",
+          "type": "integer"
+        },
+        "predicates": {
+          "default": 65536,
+          "maximum": 65536,
+          "minimum": 1,
+          "title": "Predicates",
+          "type": "integer"
+        },
+        "profile": {
+          "const": "adm-capacity-policy/1",
+          "default": "adm-capacity-policy/1",
+          "title": "Profile",
+          "type": "string"
+        },
+        "scopes": {
+          "default": 65536,
+          "maximum": 65536,
+          "minimum": 1,
+          "title": "Scopes",
+          "type": "integer"
+        },
+        "snapshot_archive_bytes": {
+          "default": 2415919104,
+          "maximum": 2415919104,
+          "minimum": 1024,
+          "title": "Snapshot Archive Bytes",
+          "type": "integer"
+        },
+        "snapshot_payload_bytes": {
+          "default": 2147483648,
+          "maximum": 2147483648,
+          "minimum": 1024,
+          "title": "Snapshot Payload Bytes",
+          "type": "integer"
+        },
+        "source_identities": {
+          "default": 65536,
+          "maximum": 65536,
+          "minimum": 1,
+          "title": "Source Identities",
+          "type": "integer"
+        }
+      },
+      "title": "CapacityPolicy",
+      "type": "object"
+    },
     "SettingsValues": {
       "additionalProperties": false,
       "properties": {
+        "capacity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CapacityPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "catalog_predicate_limit": {
           "default": 65536,
           "maximum": 65536,

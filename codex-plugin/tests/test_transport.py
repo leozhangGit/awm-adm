@@ -73,6 +73,22 @@ class TransportTests(unittest.TestCase):
                     c.system()
                 self.assertEqual(error.exception.code, "invalid_endpoint")
             self.assertEqual(len(seen), 3)
+            for code, status in [
+                ("capacity_exceeded", 422),
+                ("catalog_capacity_exceeded", 422),
+                ("representation_required", 413),
+                ("stale_cursor", 409),
+                ("unrecognized_private_failure", 400),
+            ]:
+                with self.subTest(code=code):
+                    response.update(status=status, body={"code": code, "message": "private server detail"})
+                    count = len(seen)
+                    with self.assertRaises(Problem) as error:
+                        c.system()
+                    expected = "service_error" if code == "unrecognized_private_failure" else code
+                    self.assertEqual(error.exception.code, expected)
+                    self.assertNotIn("private server detail", error.exception.summary)
+                    self.assertEqual(len(seen), count + 1)  # No recovery submission or hidden retry.
         finally:
             server.shutdown()
             server.server_close()

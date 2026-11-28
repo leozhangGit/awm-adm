@@ -16,7 +16,7 @@ Backups are private directories, not encrypted archive files. Hashes detect acci
 
 ## Capture a consistent backup
 
-From the AWM-ADM directory, use the same Compose project and overrides as the running service. The commands below assume the default `awm-adm` project. Choose a new backup name each time.
+From the AWM-ADM directory, use the same Compose project and overrides as the running service. The commands below assume the default `awm-adm` project. Choose a new backup name each time. Capture with the image matching the currently stored schema before replacing that image; a newer backup writer does not upgrade a store during capture. The new version can verify and restore supported earlier bundles, then migrate the restored copy on startup.
 
 ```sh
 mkdir -p .local/backups
@@ -34,7 +34,7 @@ On native Linux, the backup directory must also be writable by UID/GID 10001; pr
 
 The `operations` service is a short-lived tools-profile process with no network, no secret mounts, no published port and only the app/gateway data volumes plus the backup destination. It acquires **both** existing process-owner locks before reading. A running app or gateway makes capture fail. The worker must also be stopped operationally; it has no database to capture. SQLite's backup API includes committed WAL content. Each copied database receives an integrity/application-ID/schema check. The bundle is staged privately, flushed and renamed only after all files and its manifest exist. An error before publication leaves the original stores intact and no completed bundle. If the final directory flush fails after rename, the command can report failure while a valid destination exists; inspect and verify that destination before retrying, and never overwrite it. A process killed during staging may leave a `.awm-recovery-*` directory; it is not a valid published backup and can be inspected/removed while no operation uses it.
 
-Current capture is schema 19; verified bundles from owned schemas 7–18 also support restore and subsequent startup migration. The envelope is at most 1,003 files and 6 GiB of logical database content. Larger configured installations need a separately tested backup envelope. Symlink paths, foreign databases, missing established stores, unregistered databases, unsupported schemas and existing destinations are refused. Do not copy just a running SQLite main file. Backup may take time proportional to retained storage; it is an offline operation without a serving-availability guarantee.
+Current capture is schema 20; verified bundles from owned schemas 7–19 also support restore and subsequent startup migration. The structural backup envelope is at most 1,001,004 files, 1 TiB plus 64 MiB of content and a 256 MiB manifest. Actual accepted content is still bounded by configured storage, owned inventory, available disk and reservations. Registered snapshot-transfer staging is included; arbitrary unregistered files are refused. These format bounds are not a measured full-maximum backup throughput claim. Symlink paths, foreign databases, missing established stores, unregistered databases, unsupported schemas and existing destinations are refused. Do not copy just a running SQLite main file. Backup may take time proportional to retained storage; it is an offline operation without a serving-availability guarantee.
 
 On native installations the equivalent command is `awm-adm operations backup --app-data APP_ROOT --gateway-data GATEWAY_ROOT --output NEW_DIRECTORY`, with both storage owners stopped. Local file paths are operator arguments and never accepted through the public API.
 
@@ -71,6 +71,7 @@ Recovery intentionally changes operational authority while preserving accepted t
 - Disable the single connection and advance dispatch authority; cancel unfinished activation tests.
 - Revoke retained legacy credentials and setup/reset tickets. Historical account references remain private provenance; they do not gate access. Open the restored workspace directly without login. Provider dispatch remains disabled until explicitly enabled.
 - Pause every feed and advance its generation. Resuming is an explicit owner action against current state.
+- Preserve committed upload chunks and completed export bytes. Interrupt unfinished local validation/import/export jobs; a recovered status cannot authorize an uncertain automatic replay.
 - Clear component leases. Startup gives new app/component generations and reconciles interrupted local requests, episodes and receipts through the ordinary recovery path.
 - Mark captured ready/leased/dispatched app grants as `outcome_unknown`, retaining their reservations. A ready grant in an old backup cannot prove it remained undispatched in the abandoned timeline.
 - Preserve gateway dispatch identities. Captured unfinished dispatches become unknown; the same identity never triggers a second call.
@@ -81,7 +82,7 @@ Check identities, accepted/support roots, policies, selected results, pending st
 
 ## Upgrade and failure recovery
 
-Only owned schemas 1–18 migrate to schema 19; foreign operational stores and future schemas are refused. Supported model snapshots are rechecked through model import, not database adoption. Migrations use one transaction per database. A migration failure rolls that database back; a service contains multiple databases, so an upgrade is not a single cross-database transaction.
+Only owned schemas 1–19 migrate to schema 20; foreign operational stores and future schemas are refused. Supported model snapshots are rechecked through model import, not database adoption. Artifact migration uses restartable exact-byte staging followed by a transactional reference cutover per database. Original payloads stay authoritative until verified. The durable local maintenance budget and storage reservations survive interruption. An installation spans multiple databases, so upgrade is not one cross-database transaction. No service dispatch or publication starts before reconciliation completes.
 
 Retained Ask/Teach work must have a captured call policy to start another provider stage. Historical work without one reports `stale_context`; the upgrade does not infer authority from the new settings. Its identity, accepted publications and existing provider accounting remain retained. Inspect any interrupted outcome before choosing a new submission, especially when a dispatched call is unresolved.
 
@@ -128,8 +129,8 @@ The [test guide](TESTING.md) describes reproducible finite and runtime checks. [
 
 ## Temporal evidence
 
-Snapshots with typed temporal evidence use a service feature envelope around unchanged core bytes. Unsupported older readers reject that envelope; schema 19 likewise prevents opening the operational stores with older binaries. Keep a paired pre-upgrade backup for rollback. Legacy snapshots retain their old transport and knowledge bytes. See [temporal evidence](TEMPORAL_EVIDENCE.md).
+Snapshots with typed temporal evidence use a service feature envelope around unchanged core bytes. Unsupported older readers reject that envelope; schema 20 likewise prevents opening the operational stores with older binaries. Keep a paired pre-upgrade backup for rollback. Legacy snapshots retain their old transport and knowledge bytes. See [temporal evidence](TEMPORAL_EVIDENCE.md).
 
 ## Persistent installation policy
 
-The [Settings page](SETTINGS.md) saves operating limits in the registry. Paired backups preserve this record; model snapshots do not. Schema 19 adds only this settings storage and a compatibility fence, preserving existing model and accounting rows. Current work retains its captured limits; changing configuration does not retry or extend provider work.
+The [Settings page](SETTINGS.md) saves operating limits in the registry. Paired backups preserve this record; model snapshots do not. Schema 20 retains these settings alongside deduplicated artifact/registry storage and a compatibility fence, preserving semantic model identities and accounting rows. Current work retains its captured limits; changing configuration does not retry or extend provider work.

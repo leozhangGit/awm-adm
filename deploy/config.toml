@@ -22,8 +22,8 @@ provider_concurrency_per_adm = 2
 conversation_check_processes = 1
 queue_items_per_adm = 1000
 queue_bytes_per_adm = 67108864
-instance_storage_bytes = 536870912
-installation_storage_bytes = 5368709120
+instance_storage_bytes = 17179869184
+installation_storage_bytes = 68719476736
 
 [request]
 max_work = 1000000
@@ -43,9 +43,9 @@ max_duration_ms = 360000
 
 [learning.episode]
 max_calls = 3
-max_work = 6000000
+max_work = 100000000
 no_progress_attempts = 2
-private_draft_bytes = 2097152
+private_draft_bytes = 262144
 
 [sources]
 catalog_predicate_limit = 65536
@@ -53,9 +53,9 @@ batch_items = 100
 item_bytes = 262144
 batch_bytes = 2097152
 max_claims_per_item = 100
-projection_entities = 128
-projection_intervals = 256
-projection_facts = 4096
+projection_entities = 65536
+projection_intervals = 65536
+projection_facts = 65536
 feed_enabled_by_default = false
 
 [retention]

@@ -18,7 +18,7 @@ A missing capability alone does not issue a provider call. Explicit episode requ
 | App | ADM stores, connection versions, encrypted credential-transfer envelopes, immutable acquisition tasks, reservations, episode/receipt history, publication and events. Its Linux seccomp policy denies outbound connection initiation. |
 | Learning worker | Claims one bounded acquisition job and asks the internal gateway to dispatch it. Has no provider key, accepted-state storage or publication authority. |
 | Provider gateway | Own encrypted credential store, dispatch ledger, authenticated app connection and provider egress. It authenticates workers and obtains app authorization before first dispatch. |
-| Local compute children | Cold snapshot checking, schema decoding, construction and admission under work/time limits. No network or storage handles. Serving and background supervision have separate capacity. |
+| Local compute children | Cold snapshot checking, schema decoding, construction and admission under work/time limits. No network or arbitrary filesystem access; only receiver-owned read-only handles. Serving and background supervision have separate capacity. |
 
 UI-managed credentials use RSA-OAEP with SHA-256 for browser-to-gateway sealing, bound to provider and idempotency key. The gateway stores credentials and its private sealing key using authenticated Fernet encryption. Credential plaintext binds the connection ID and version, preventing swapping ciphertext between rows. The master key is mounted only into the gateway as `gateway-master-key`; it is distinct from the gateway's service token. `.local/secrets/` is host-owner-only; container secret files are readable by the non-root container UID. Preserve the master key with any gateway backup: a different key cannot decrypt the store.
 
@@ -123,7 +123,7 @@ All public routes use the local workspace boundary. Internal dispatch remains au
 | `POST /adms/{id}/episodes/{episode}/cancel` | Revoke future dispatch/publication; retain spent or uncertain usage |
 | `POST /adms/{id}/candidates/{receipt}/review` | Approve or decline against exact current revision |
 
-Collection sizes are bounded; the episode listing returns the latest 100 summaries and direct IDs remain addressable. Final structured outputs are limited to 256 KiB, provider HTTP responses to 2 MiB, gateway state to 64 MiB, and retained connection versions/dispatches to 1,000/10,000. Current retention has explicit capacity backpressure. The [operations guide](OPERATIONS.md) defines paired backup/restore and preserved unknown reservations; automatic evidence/idempotency cleanup remains disabled. There is no public raw dispatch, arbitrary URL, raw Lean source or provider-powered answer endpoint.
+Collection sizes are bounded; the episode listing returns the latest 100 summaries and direct IDs remain addressable. Provider-authored structured outputs are limited to 256 KiB and provider HTTP responses to 2 MiB. Large receiver-preserved dependency closures use private referenced candidates. Gateway records use their reserved partition of installation storage, without lifetime connection-version or dispatch-count ceilings. Current retention has explicit capacity backpressure. The [operations guide](OPERATIONS.md) defines paired backup/restore and preserved unknown reservations; automatic evidence/idempotency cleanup remains disabled. There is no public raw dispatch, arbitrary URL, raw Lean source or provider-powered answer endpoint.
 
 ## Technical references
 

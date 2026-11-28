@@ -20,7 +20,16 @@ def public(router, auth, service):
     @router.get("/adms/{adm}/language/vocabulary")
     def vocabulary(request: Request, adm: str):
         auth.require(request, adm)
-        return service.vocabulary(adm)
+        from ..capacity.registries import identity
+        from ..runtime.protocol import RuntimeFault
+
+        result = service.vocabulary(adm)
+        if identity(result)[1] > 262144:
+            raise RuntimeFault(
+                "representation_required",
+                "Read the language registry through /registry?kind=language and its bounded collection pages",
+            )
+        return result
 
     @router.put("/adms/{adm}/language/vocabulary")
     def change_vocabulary(request: Request, adm: str, body: VocabularyInput):

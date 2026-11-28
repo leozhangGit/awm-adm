@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.ts";
 import { Notice } from "./components.tsx";
-import { settingsDraft, settingsValues } from "./serviceSettings.ts";
+import {
+  capacityLabels,
+  settingsDraft,
+  settingsValues,
+} from "./serviceSettings.ts";
 import type { ServiceSettingsReply, SettingsDraft } from "./serviceSettings.ts";
 
 export function ServiceSettings() {
@@ -46,7 +50,7 @@ export function ServiceSettings() {
           method: "PUT",
           body: {
             expected_revision: saved.revision,
-            values: settingsValues(draft),
+            values: settingsValues(draft, saved.capacity_bounds),
           },
         }),
       );
@@ -158,10 +162,53 @@ export function ServiceSettings() {
             </label>
             <p>
               Saved settings persist across restarts and apply to new work.
-              Running tasks keep their captured limits. Lowering the predicate
-              cap does not remove existing knowledge; it restricts further
-              catalog growth.
+              Running tasks keep their captured limits. Lowering a model limit
+              does not remove existing knowledge; it restricts further growth.
             </p>
+            {draft.capacity && saved?.capacity_bounds && (
+              <details>
+                <summary>Capacity and storage limits</summary>
+                <p>
+                  Storage includes retained history and temporary work. Active
+                  queue limits apply to unfinished work. These settings do not
+                  enlarge individual messages or change reasoning and
+                  provider-call limits.
+                </p>
+                <div className="two-columns">
+                  {Object.entries(capacityLabels).map(([key, label]) => {
+                    const bounds = saved.capacity_bounds![key];
+                    return (
+                      <label key={key}>
+                        {label}
+                        <input
+                          type="number"
+                          step="1"
+                          min={bounds.minimum}
+                          max={bounds.maximum}
+                          value={draft.capacity![key]}
+                          disabled={busy}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            setDraft(
+                              (old) =>
+                                old && {
+                                  ...old,
+                                  capacity: { ...old.capacity!, [key]: value },
+                                },
+                            );
+                            setMessage("");
+                          }}
+                        />
+                        <small>
+                          Supported range: {bounds.minimum.toLocaleString()}–
+                          {bounds.maximum.toLocaleString()} {bounds.unit}.
+                        </small>
+                      </label>
+                    );
+                  })}
+                </div>
+              </details>
+            )}
           </>
         ) : (
           <p>Loading settings…</p>

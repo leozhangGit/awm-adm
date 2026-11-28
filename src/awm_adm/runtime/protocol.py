@@ -49,7 +49,13 @@ def unpack_core(value):
 def temporal_features(snapshot):
     """Feature discovery is structural; raw source text never enables a feature."""
     features = set()
-    for raw in snapshot.files.values():
+    from ..engine.structural import read_structure
+
+    manifest = read_structure(snapshot.manifest, "snapshot_manifest")
+    for entry in manifest["files"]:
+        if entry["role"] != "evidence":
+            continue
+        raw = snapshot.files[entry["path"]]
         item = loads(raw)
         if isinstance(item, dict) and item.get("artifact_kind") == "evidence":
             content = item.get("content")
@@ -62,9 +68,20 @@ def temporal_features(snapshot):
     return sorted(features)
 
 
-def pack(snapshot):
-    core = pack_core(snapshot)
+def pack(snapshot, *, budget=None):
+    from .output import SINK
+
     features = temporal_features(snapshot)
+    size = len(snapshot.manifest) + sum(
+        snapshot.files.size(k) if hasattr(snapshot.files, "size") else len(snapshot.files[k])
+        for k in snapshot.files
+    )
+    if len(snapshot.files) > 4096 or size > 4_194_304:
+        if SINK.get() is not None:
+            return SINK.get()(snapshot, features, budget)
+        if size * 4 // 3 > MAX_MESSAGE - 65536 or len(snapshot.files) > 4096:
+            raise RuntimeFault("representation_required", "Use a streamed snapshot transfer")
+    core = pack_core(snapshot)
     if not features:
         return core
     from ..engine.artifacts import digest
@@ -79,6 +96,11 @@ def pack(snapshot):
 
 def unpack(value):
     from ..engine.artifacts import digest
+
+    if isinstance(value, SnapshotPackage):
+        # Only trusted local code can construct this type. Public/provider JSON
+        # always follows the original strict transport checks below.
+        return value
 
     if isinstance(value, dict) and value.get("profile") == "awm-adm-service-snapshot/1":
         if set(value) != {"profile", "required_features", "core", "core_digest"}:

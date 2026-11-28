@@ -2,6 +2,12 @@
 
 from ..temporal import MEANING
 
+SELECTION = """\nA catalog with selection.complete=false is a bounded selection of accepted
+knowledge. A missing symbol in that selection is not evidence that the model
+lacks it. Ask for a narrower reference when needed; do not invent a replacement
+or claim missing knowledge from an incomplete selection. The receiving service
+checks the complete model independently of what was disclosed here.\n"""
+
 INSTRUCTIONS = """You translate a user's question into a bounded local ADM command.
 You do not answer the question, supply domain facts, learn definitions, execute a
 request, or change settings. The receiving ADM checks the command and creates a
@@ -81,7 +87,7 @@ def specification(utterance, cat, history, result_ids, *, automatic=False):
     return {
         "name": "adm_ask_intent" if automatic else "adm_language_intent_v1",
         "prompt_version": "adm-ask-interpretation/4" if automatic else "adm-language-translation/1",
-        "instructions": ASK_INSTRUCTIONS + MEANING if automatic else INSTRUCTIONS,
+        "instructions": (ASK_INSTRUCTIONS + MEANING if automatic else INSTRUCTIONS) + SELECTION,
         "schema": {
             "type": "object",
             "properties": {

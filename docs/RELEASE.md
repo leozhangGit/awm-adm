@@ -1,12 +1,12 @@
-# AWM-ADM 0.4.0
+# AWM-ADM 0.5.0
 
-0.4.0 provides a login-free local workspace and a bundled Codex project plugin, with checked revision reports and paged conversation history. It includes locally maintained finite ADMs, checked learning and reaffirmation, conversational Ask/Teach, supplied-material intake, shared provider limits and independent model management through a loopback console/API, with optional trusted native container access through an explicit private-network policy.
+0.5.0 provides scalable accumulated model capacity, exact retained revisions and bounded model access for the service, console and bundled Codex plugin. The login-free local workspace supports checked learning and reaffirmation, conversational Ask/Teach, supplied-material intake, independent model management and streamed snapshots. Native container access remains opt-in through an explicit private-network policy.
 
 ## Supported envelope
 
 - One trusted local workspace, multiple independent models, one local host; no user login.
 - Linux ARM64 Docker containers; Python 3.13, Node 22 and Lean 4.19.0 are pinned in the build.
-- Owned SQLite schema 19 with transactional compatibility and paired-restore checks.
+- Owned SQLite schema 20 with exact-artifact staged migration, transactional cutover and paired-restore checks.
 - One test-and-enable connection using fixed provider transports; recorded adapters for automatic tests.
 - The public API uses `/api/v1`, with separate `interpretation-sessions` for manual previews and `conversations` for Ask/Teach. Existing core encodings retain their meaning; new temporal evidence has distinct profiles and a required-feature snapshot envelope.
 
@@ -16,7 +16,7 @@ Direct login-free workspace access; durable Ask/Teach; checked read-only interpr
 
 The console provides Ask, Teach, Model & evidence, History and Settings. Advanced structured reasoning, proof, requirements, learning and source/feed APIs remain available. Unknown evidence remains unknown; a financial setup or idle clarification expiry is not required.
 
-Installation-wide [Settings](SETTINGS.md) persist the shared provider input/output/timeout policy and accumulated temporal predicate cap. Newly created work captures these values; active work and identical replays retain their original bounds. Temporal catalogs permit up to 65,536 predicate identities, with separate working-set, entity, scope, fact, storage and compute limits. This is a structural ceiling, not a verified large-codebase throughput claim.
+Installation-wide [Settings](SETTINGS.md) persist the shared provider input/output/timeout policy and accumulated model/storage capacities. Newly created work captures these values; active work and identical replays retain their original bounds. The verified finite workload envelope includes 65,536-entry registries, 65,536 declarations, 524,288 artifacts and streamed 2 GiB payloads. Working-set, retained-storage and reasoning limits remain independent; these checks are not a large-codebase throughput guarantee. See [capacity](CAPACITY.md).
 
 [Reaffirmation](REAFFIRMATION.md) records a caller's endorsement of exact accepted definitions through ordinary checked admission, without acquisition for that objective. Definitions remain unchanged while evidence support and the publication revision can advance. Portable [teaching intent](KNOWLEDGE_INTENT.md) distinguishes the original caller's asserted basis from provider-generated content; it does not certify human agreement or external truth.
 

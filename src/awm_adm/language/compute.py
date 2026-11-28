@@ -23,8 +23,25 @@ def compute(task, budget):
         metadata, omitted = validate_vocabulary(model, task["vocabulary"], budget), []
     else:
         metadata, omitted = effective_vocabulary(model, task["vocabulary"], budget)
-    cat = catalog(model, metadata, budget)
+    cat = catalog(
+        model,
+        metadata,
+        budget,
+        utterance=task.get("catalog_utterance", task.get("utterance", "")),
+        selection=task.get("catalog_selection"),
+    )
     result = {"catalog": cat, "vocabulary_omissions": omitted, "work": budget.used}
+    if task["operation"] == "language_reconcile_vocabulary":
+        from ..runtime.output import registry_output
+
+        result.update(
+            checked_vocabulary=registry_output(metadata, budget),
+            vocabulary_omissions=omitted[:100],
+            vocabulary_omissions_complete=len(omitted) <= 100,
+            vocabulary_omission_count=len(omitted),
+            work=budget.used,
+        )
+        return result
     if task["operation"] == "language_ask_catalog":
         from ..conversations.history import snapshot_metadata
 

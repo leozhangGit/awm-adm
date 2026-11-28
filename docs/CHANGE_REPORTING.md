@@ -42,3 +42,5 @@ Tests cover transitive dependent preservation, interface changes, additions/remo
 Typed temporal before/after facts also carry semantic series, observed/reported clocks and subject-scope kind. Whole-period values are labeled separately from validity; report attribution is not rendered as an actual outcome. Exact replacement preserves and rechecks dependent bodies. Unsupported partial interval rewrites report no publication. See [temporal evidence](TEMPORAL_EVIDENCE.md).
 
 Reaffirmation reports an evidence update with an unchanged accepted definition. Teaching summaries additionally identify the reaffirmed symbols and zero acquisition calls. These are publication-relative results, not perpetual assurances or implementation proofs.
+
+Large authoritative differences remain available through `GET /api/v1/adms/{adm}/candidates/{receipt}/changes`. Cursor pages bind the exact before/after revisions and receipt, return complete counts and preserve classifications for changed definitions, evidence and unchanged dependent bodies. A shortened summary is not a complete change list; clients follow pages or inspect pinned artifact details.

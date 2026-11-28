@@ -49,13 +49,6 @@ class Intake:
                 if old["digest"] != digest:
                     fault("conflict", "Upload identity has different content")
                 return loads(old["body"])
-            if db.execute("SELECT count(*) FROM intake_upload_keys").fetchone()[0] >= 1000:
-                fault("quota_exceeded", "Retained upload identity limit reached")
-            if db.execute("SELECT count(*) FROM intake_material").fetchone()[0] >= 100:
-                fault("quota_exceeded", "Retained attachment limit reached")
-            size = db.execute("SELECT COALESCE(sum(length(body)),0) FROM intake_material").fetchone()[0]
-            if size + len(dumps(body)) > 8388608:
-                fault("quota_exceeded", "Retained attachment byte limit reached")
             duplicate = db.execute(
                 "SELECT id FROM intake_material WHERE source=? AND item=? AND version=?",
                 (body["source_id"], item, version),
@@ -424,7 +417,7 @@ class Intake:
                     "max_calls": 6,
                     "max_input_tokens": envelope["max_input_tokens"],
                     "max_output_tokens": envelope["max_output_tokens"],
-                    "max_work": 12000000,
+                    "max_work": 100000000 if task.get("local_maintenance") else 12000000,
                 },
                 "call_limits": call,
                 "max_pending": 4,
@@ -785,11 +778,6 @@ class Intake:
         size = 0 if committed else sum(len(dumps(i)) for i in items)
         if len(backlog) + extra > 100 or sum(backlog.values()) + size > 8388608:
             fault("intake_full", "Source queue is full; retry the same identity after it drains")
-        if (
-            db.execute("SELECT count(*) FROM intake_receipts").fetchone()[0]
-            >= self.store.limits.queue_items_per_adm
-        ):
-            fault("quota_exceeded", "Retained intake receipt limit reached")
 
     def push(self, key, uid, body, principal):
         value = AppendInput.model_validate(body).model_dump()

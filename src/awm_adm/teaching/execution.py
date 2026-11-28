@@ -96,11 +96,6 @@ class Execution:
                 if old["digest"] != digest:
                     fault("conflict", "Teaching command identity has different content")
                 return loads(old["body"])
-            if (
-                db.execute("SELECT count(*) FROM teaching_commands").fetchone()[0]
-                >= self.store.limits.queue_items_per_adm
-            ):
-                fault("quota_exceeded", "Retained teaching command limit reached")
             task = self.t.get(key, uid)
             if task.get("specification_digest") != value["specification_digest"]:
                 fault("stale_context", "Prepared teaching meaning changed")
@@ -121,8 +116,11 @@ class Execution:
                 call = captured_call(task)
                 envelope = aggregate(call, teaching_calls(spec["children"]))
                 task["llm_limits"]["aggregate"] = envelope
+                from ..capacity.policy import MAINTENANCE_SECONDS
+
+                local_ms = MAINTENANCE_SECONDS * 1000 if task.get("local_maintenance") else 0
                 task["deadline_ms"] = min(
-                    task["deadline_ms"], task["created_at_ms"] + envelope["max_duration_ms"]
+                    task["deadline_ms"], task["created_at_ms"] + envelope["max_duration_ms"] + local_ms
                 )
                 run = task["execution"] = {
                     "profile": "awm-adm-teaching-execution/2",
@@ -137,6 +135,8 @@ class Execution:
                     "deadline_ms": task["deadline_ms"],
                     "llm_limits": task["llm_limits"],
                     "episode_policy": task["episode_policy"],
+                    "capacity_policy": task.get("capacity_policy"),
+                    "local_maintenance": task.get("local_maintenance"),
                     "connection_id": conn["id"],
                     "connection_version": conn["version"],
                     "input_bound": call["max_input_tokens"],
@@ -512,6 +512,11 @@ class Execution:
                 ),
                 "acquisition_contract": child["acquisition_contract"],
                 "preserve_declarations": child.get("preserve_declarations", {}),
+                **(
+                    {"preservation_profile": child["preservation_profile"]}
+                    if child.get("preservation_profile")
+                    else {}
+                ),
                 "preservation_instructions": (
                     "Retained dependent definitions are already constructed from accepted syntax. "
                     "Keep their bodies unchanged; only the explicitly requested definitions may change. "
@@ -586,6 +591,9 @@ class Execution:
                 self.persist(key, task)
                 return True
             vocabulary = task["specification"]["plan"]["vocabulary"]
+            if task["specification"].get("vocabulary_profile") == "adm-vocabulary-delta/1":
+                existing = self.rt.language.vocabulary(key)["vocabulary"]
+                vocabulary = {field: {**existing[field], **vocabulary[field]} for field in existing}
             local_until = (
                 run["deadline_ms"]
                 if run.get("llm_limits")
@@ -598,18 +606,33 @@ class Execution:
             run["vocabulary_started"] = True
             self.persist(key, task)
             captured = run["context"]
+        from ..capacity.maintenance import limits as local_limits
+
         checked = self.rt.language._compute(
             key,
             captured["revision_id"],
             vocabulary,
             "language_reconcile_vocabulary",
-            limits={
-                **self.rt.limits(),
-                "max_work": min(1000000, self.rt.limits()["max_work"]),
-                "max_duration_ms": min(5000, self.rt.limits()["max_duration_ms"]),
-            },
+            limits=local_limits(
+                self.rt,
+                task,
+                legacy={
+                    **self.rt.limits(),
+                    "max_work": min(1000000, self.rt.limits()["max_work"]),
+                    "max_duration_ms": min(5000, self.rt.limits()["max_duration_ms"]),
+                },
+            ),
         )
-        vocabulary = checked["catalog"]["vocabulary"]
+        vocabulary = checked["checked_vocabulary"]
+        from ..capacity.registries import PROFILE, install_ref, stage_owned
+
+        reference = (
+            vocabulary
+            if vocabulary.get("profile") == PROFILE
+            else stage_owned(
+                self.store, key, "language", vocabulary, maintenance=task.get("local_maintenance")
+            )
+        )
         with self.store.lock, self.store.db(key) as db, self.store.transaction(db):
             task = self.t.get(key, task["id"])
             run = task["execution"]
@@ -617,10 +640,18 @@ class Execution:
             if run["status"] != "running" or run["context"] != captured or self.s.now() >= local_until:
                 return True
             generation = captured["vocabulary_generation"] + 1
-            if generation > self.store.limits.queue_items_per_adm:
-                fault("quota_exceeded", "Vocabulary history storage is full")
-            self.store.capacity(len(dumps(vocabulary)) + 4096)
-            db.execute("INSERT INTO language_profiles VALUES(?,?)", (generation, dumps(vocabulary)))
+            from ..capacity.policy import CapacityPolicy
+
+            install_ref(
+                self.store,
+                db,
+                "language",
+                generation,
+                reference,
+                policy=CapacityPolicy.restore(task["capacity_policy"])
+                if task.get("capacity_policy")
+                else None,
+            )
             self.store.emit(db, key, "language.vocabulary_changed", key, data={"generation": generation})
             run.update(
                 context={**captured, "vocabulary_generation": generation},

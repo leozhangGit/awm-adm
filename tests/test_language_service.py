@@ -590,17 +590,17 @@ def test_deadline_and_cancellation_during_local_check_prevent_ready_draft(app_ru
     assert not rt.store.page(key, "requests")["items"]
 
 
-def test_retained_byte_exhaustion_can_still_record_terminal_failure(app_runtime):  # noqa: F811
+def test_queue_shrink_does_not_turn_completed_history_into_a_failure(app_runtime):  # noqa: F811
     rt = app_runtime
     key = tank(rt)
     item = interpret(rt, key, conversation(rt, key))
     with rt.store.db(key) as db:
         size = db.execute("SELECT length(data) FROM interpretations WHERE id=?", (item["id"],)).fetchone()[0]
-    # The initial record fits, but its checked catalog cannot fit. Failure uses
-    # reserved terminal headroom rather than leaving an indefinitely queued turn.
+    # The checked outcome is retained storage, not an active queue allocation.
+    # A smaller queue cannot erase the result or reinterpret completed work.
     rt.store.limits = rt.store.limits.model_copy(update={"queue_bytes_per_adm": size + 1024})
     result = finish(rt, key, item["id"])
-    assert result["status"] == "failed" and result["error"] == "quota_exceeded"
+    assert result["status"] == "ready"
     assert not rt.store.page(key, "requests")["items"]
 
 

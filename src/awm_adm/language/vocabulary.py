@@ -2,7 +2,7 @@
 
 from ..engine.errors import ADMError, ResourceLimit
 from .models import Vocabulary
-from .parser import Clarify, validate_vocabulary
+from .parser import Clarify, validate_vocabulary, vocabulary_environment
 
 
 def effective_vocabulary(model, metadata, budget):
@@ -15,13 +15,15 @@ def effective_vocabulary(model, metadata, budget):
     original = Vocabulary.model_validate(metadata).model_dump()
     result = Vocabulary().model_dump()
     omitted = []
+    environment = vocabulary_environment(model, budget)
+    environment = environment[0], set(environment[1])
 
     def keep(field, key, value, path):
         budget.tick()
         candidate = Vocabulary().model_dump()
         candidate[field] = {key: value}
         try:
-            validate_vocabulary(model, candidate, budget)
+            validate_vocabulary(model, candidate, budget, environment=environment)
         except ResourceLimit:
             raise
         except (ValueError, ADMError, Clarify):
@@ -46,5 +48,5 @@ def effective_vocabulary(model, metadata, budget):
                         result[field].setdefault(symbol, {})[param] = values
                 elif keep(field, symbol, {param: value}, path):
                     result[field].setdefault(symbol, {})[param] = value
-    validate_vocabulary(model, result, budget)
+    validate_vocabulary(model, result, budget, environment=environment)
     return result, omitted

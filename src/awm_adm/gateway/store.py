@@ -5,6 +5,7 @@ import fcntl
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -15,7 +16,7 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from ..runtime.protocol import RuntimeFault, dumps, loads
+from ..runtime.protocol import MAX_MESSAGE, RuntimeFault, dumps, loads
 
 LABEL = b"awm-adm-provider-credential/1"
 
@@ -25,6 +26,9 @@ class GatewayStore:
         self.root = Path(root)
         self.lock = RLock()
         self._owner = None
+        self.storage_limit = 67_108_864
+        self.storage_revision = 0
+        self.storage_available = True
         self.static_dir = Path(static_dir) if static_dir else None
         if self.root.is_symlink():
             raise ValueError("Gateway directory cannot be a symlink")
@@ -62,6 +66,15 @@ class GatewayStore:
                     "CREATE TABLE IF NOT EXISTS dispatches (id TEXT PRIMARY KEY, digest TEXT NOT NULL, status TEXT NOT NULL, result BLOB, created REAL NOT NULL, request BLOB, acknowledged INTEGER NOT NULL DEFAULT 0)"
                 )
                 db.execute("CREATE TABLE IF NOT EXISTS redactions (id TEXT PRIMARY KEY)")
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS storage_policy (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, bytes INTEGER NOT NULL)"
+                )
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS dispatch_storage (id TEXT PRIMARY KEY, bytes INTEGER NOT NULL)"
+                )
+                saved = db.execute("SELECT revision,bytes FROM storage_policy WHERE id=1").fetchone()
+                if saved:
+                    self.storage_revision, self.storage_limit = saved
                 row = db.execute("SELECT ciphertext FROM keys WHERE id=1").fetchone()
                 if row:
                     self.private = serialization.load_pem_private_key(
@@ -81,6 +94,11 @@ class GatewayStore:
                 db.execute(
                     "UPDATE dispatches SET status='outcome_unknown',result=? WHERE status='dispatched'",
                     (unknown,),
+                )
+                # The crashed process cannot write more response bytes. Token
+                # accounting stays unknown; only future disk reservations end.
+                db.execute(
+                    "DELETE FROM dispatch_storage WHERE id IN (SELECT id FROM dispatches WHERE status!='dispatched')"
                 )
             marker.write_text("awm-gateway/1\n")
             raw = self.private.public_key().public_bytes(
@@ -106,7 +124,7 @@ class GatewayStore:
             try:
                 db.execute("PRAGMA journal_mode=WAL")
                 db.execute("PRAGMA synchronous=FULL")
-                db.execute("PRAGMA max_page_count=16384")
+                db.execute(f"PRAGMA max_page_count={max(16, self.storage_limit // 4096)}")
                 db.execute("PRAGMA trusted_schema=OFF")
                 yield db
             finally:
@@ -132,8 +150,7 @@ class GatewayStore:
                 if old[0] != config["configuration_digest"]:
                     raise ValueError("Gateway configuration identity conflict")
                 return
-            if db.execute("SELECT count(*) FROM connections").fetchone()[0] >= 1000:
-                raise RuntimeFault("quota_exceeded", "Retained gateway connection allowance exhausted")
+            self._capacity(db, len(dumps(config)) * 2 + 65536)
             value = None
             if config["credential_mode"] == "managed":
                 if config.get("sealed_credential"):
@@ -221,12 +238,13 @@ class GatewayStore:
                         raise ValueError("Dispatch identity conflict")
                     db.commit()
                     return False
-                if db.execute("SELECT count(*) FROM dispatches").fetchone()[0] >= 10000:
-                    raise RuntimeFault("quota_exceeded", "Gateway dispatch allowance exhausted")
+                reservation = 2 * (len(dumps(request)) if request else 0) + 2 * MAX_MESSAGE + 65536
+                self._capacity(db, reservation)
                 db.execute(
                     "INSERT INTO dispatches(id,digest,status,result,created,request) VALUES(?,?,'dispatched',NULL,?,?)",
                     (uid, fingerprint, time.time(), dumps(request) if request else None),
                 )
+                db.execute("INSERT INTO dispatch_storage VALUES(?,?)", (uid, reservation))
                 db.commit()
                 return True
             except BaseException:
@@ -243,6 +261,64 @@ class GatewayStore:
                 "UPDATE dispatches SET status=?,result=? WHERE id=? AND status='dispatched'",
                 (outcome["status"], dumps(outcome), uid),
             )
+            db.execute(
+                "DELETE FROM dispatch_storage WHERE id=? AND EXISTS (SELECT 1 FROM dispatches WHERE id=? AND status!='dispatched')",
+                (uid, uid),
+            )
+
+    def disk_usage(self):
+        total = 0
+        for path in self.root.iterdir():
+            if path.is_symlink():
+                raise RuntimeFault("invalid_data_path", "Gateway storage contains a symbolic link")
+            if path.is_file():
+                total += path.stat().st_size
+        return total
+
+    def _capacity(self, db, extra):
+        held = db.execute("SELECT coalesce(sum(bytes),0) FROM dispatch_storage").fetchone()[0]
+        if not self.storage_available or self.disk_usage() + held + extra > self.storage_limit:
+            raise RuntimeFault(
+                "capacity_exceeded",
+                "Gateway storage allocation is exhausted; retained accounting is unchanged",
+            )
+        if shutil.disk_usage(self.root).free < held + extra + 65536:
+            raise RuntimeFault("capacity_exceeded", "Gateway filesystem has insufficient free space")
+
+    def storage_report(self):
+        with self.db() as db:
+            held = db.execute("SELECT coalesce(sum(bytes),0) FROM dispatch_storage").fetchone()[0]
+            return {
+                "revision": self.storage_revision,
+                "limit": self.storage_limit,
+                "allocated": self.disk_usage() + held,
+            }
+
+    def configure_storage(self, policy):
+        if (
+            set(policy) != {"revision", "limit", "available"}
+            or type(policy["available"]) is not bool
+            or any(
+                type(policy[k]) is not int or not 0 <= policy[k] <= 1_099_511_627_776
+                for k in ("revision", "limit")
+            )
+        ):
+            raise RuntimeFault("invalid_input", "Invalid gateway storage allocation")
+        with self.lock:
+            if policy["revision"] < self.storage_revision:
+                raise RuntimeFault("stale_context", "Gateway capacity revision is stale")
+            if not policy["available"]:
+                self.storage_available = False
+                return
+            if policy["limit"] < 65536:
+                raise RuntimeFault("invalid_input", "Gateway allocation is too small")
+            with self.db() as db:
+                db.execute(
+                    "INSERT INTO storage_policy VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,bytes=excluded.bytes",
+                    (policy["revision"], policy["limit"]),
+                )
+            self.storage_revision, self.storage_limit = policy["revision"], policy["limit"]
+            self.storage_available = True
 
     def forget(self, uid):
         """Durably remove model payloads; late responses retain only accounting."""

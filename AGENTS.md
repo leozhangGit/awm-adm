@@ -1,6 +1,6 @@
 # AWM-ADM contributor instructions
 
-Read `README.md`, `CONTRIBUTING.md`, `docs/ARCHITECTURE.md` and the relevant feature contracts before substantive work. This repository is the standalone AWM-ADM 0.4.0 product. It must build and test without a parent workspace or private development-history files.
+Read `README.md`, `CONTRIBUTING.md`, `docs/ARCHITECTURE.md` and the relevant feature contracts before substantive work. This repository is the standalone AWM-ADM 0.5.0 product. It must build and test without a parent workspace or private development-history files.
 
 ## Product boundaries
 
@@ -12,7 +12,7 @@ Read `README.md`, `CONTRIBUTING.md`, `docs/ARCHITECTURE.md` and the relevant fea
 
 ## Service, authority and accounting
 
-- Keep the public API under `/api/v1`, with preview history at `interpretation-sessions` and Ask/Teach history at `conversations`. Preserve existing serialized profiles and stored formats independently of URL versioning. Product version is 0.4.0.
+- Keep the public API under `/api/v1`, with preview history at `interpretation-sessions` and Ask/Teach history at `conversations`. Preserve existing serialized profiles and stored formats independently of URL versioning. Product version is 0.5.0.
 - Provide one connection with Enable/Disable. Successful testing enables remote capabilities together; no per-purpose permissions, pricing installation, monetary allowances, spending quotas or financial expiry are prerequisites. Preserve historical accounting without using it to gate new work.
 - Ask/Teach use separate visible streams with automatically managed bounded context. Clear local Teach requests authorize checked automatic learning/publication; clarify uncertain meaning or necessary decisions without routine approvals. Ask does not implicitly teach. Provider text never grants authority or changes independent requirements.
 - Preserve durable intents across registry/ADM/gateway boundaries, short atomic publication transactions, context/cancellation/deletion fences and at-most-once provider dispatch. Unknown dispatched calls retain their identity and outcome uncertainty and are never automatically repeated.
@@ -20,7 +20,7 @@ Read `README.md`, `CONTRIBUTING.md`, `docs/ARCHITECTURE.md` and the relevant fea
 - Keep advanced model, proof, source, requirements and diagnostic capabilities accessible through appropriate APIs/library interfaces when their console panels are removed. Preserve current reasoning/resource defaults and full local validation; chat context is not the accepted theory. Distinguish automatic checking from actual human review in provenance.
 - Preserve immutable source bytes/spans, exact disclosure, typed historical intervals, unknown/disputed support and bounded push queues. Append credentials cannot read models or expand task/policy authority. No implicit pull connector is introduced.
 - Named deletion fences access/publication before durable cleanup. Preserve uncertain accounting, independent models and external backups. Logical deletion is not secure media erasure.
-- Current owned schema is 19. Preserve transactional supported migrations and paired restore. Foreign/future stores fail closed. Restore disables remote authority and revokes operational credentials.
+- Current owned schema is 20. Preserve transactional supported migrations and paired restore. Foreign/future stores fail closed. Restore disables remote authority and revokes operational credentials.
 
 ## Runtime and verification
 

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AWM-ADM local API",
-    "version": "0.4.0"
+    "version": "0.5.0"
   },
   "paths": {
     "/health/live": {
@@ -2544,6 +2544,781 @@
         }
       }
     },
+    "/api/v1/adms/{adm}/artifacts": {
+      "get": {
+        "summary": "Artifacts",
+        "operationId": "artifacts_api_v1_adms__adm__artifacts_get",
+        "parameters": [
+          {
+            "name": "adm",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Adm"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Role"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/adms/{adm}/registry": {
+      "get": {
+        "summary": "Registry",
+        "operationId": "registry_api_v1_adms__adm__registry_get",
+        "parameters": [
+          {
+            "name": "adm",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Adm"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "sources",
+                "language"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "collection",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "title": "Collection"
+            }
+          },
+          {
+            "name": "generation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Generation"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/adms/{adm}/artifacts/{artifact}": {
+      "get": {
+        "summary": "Artifact",
+        "operationId": "artifact_api_v1_adms__adm__artifacts__artifact__get",
+        "parameters": [
+          {
+            "name": "adm",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Adm"
+            }
+          },
+          {
+            "name": "artifact",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Artifact"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/adms/{adm}/registry/{entry}": {
+      "get": {
+        "summary": "Registry Entry",
+        "operationId": "registry_entry_api_v1_adms__adm__registry__entry__get",
+        "parameters": [
+          {
+            "name": "adm",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Adm"
+            }
+          },
+          {
+            "name": "entry",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entry"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "sources",
+                "language"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "generation",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "title": "Generation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/snapshot-transfers": {
+      "get": {
+        "summary": "Transfer History",
+        "operationId": "transfer_history_api_v1_snapshot_transfers_get",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Transfer",
+        "operationId": "create_transfer_api_v1_snapshot_transfers_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/adms/{adm}/candidates/{receipt}/changes": {
+      "get": {
+        "summary": "Publication Changes",
+        "operationId": "publication_changes_api_v1_adms__adm__candidates__receipt__changes_get",
+        "parameters": [
+          {
+            "name": "adm",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Adm"
+            }
+          },
+          {
+            "name": "receipt",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Receipt"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/adms/{adm}/capacity": {
+      "get": {
+        "summary": "Capacity Usage",
+        "operationId": "capacity_usage_api_v1_adms__adm__capacity_get",
+        "parameters": [
+          {
+            "name": "adm",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Adm"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/snapshot-transfers/{identity}": {
+      "get": {
+        "summary": "Get Transfer",
+        "operationId": "get_transfer_api_v1_snapshot_transfers__identity__get",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identity"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Cancel Transfer",
+        "operationId": "cancel_transfer_api_v1_snapshot_transfers__identity__delete",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identity"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/snapshot-transfers/{identity}/bytes": {
+      "put": {
+        "summary": "Upload Transfer",
+        "operationId": "upload_transfer_api_v1_snapshot_transfers__identity__bytes_put",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identity"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Download Transfer",
+        "operationId": "download_transfer_api_v1_snapshot_transfers__identity__bytes_get",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identity"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/snapshot-transfers/{identity}/complete": {
+      "post": {
+        "summary": "Complete Transfer",
+        "operationId": "complete_transfer_api_v1_snapshot_transfers__identity__complete_post",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identity"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/snapshot-transfers/{identity}/download": {
+      "get": {
+        "summary": "Download File",
+        "operationId": "download_file_api_v1_snapshot_transfers__identity__download_get",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identity"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/adms/{adm}/language/catalog": {
       "get": {
         "summary": "Catalog",
@@ -5035,6 +5810,117 @@
         ],
         "title": "Capabilities"
       },
+      "CapacityPolicy": {
+        "properties": {
+          "profile": {
+            "type": "string",
+            "const": "adm-capacity-policy/1",
+            "title": "Profile",
+            "default": "adm-capacity-policy/1"
+          },
+          "predicates": {
+            "type": "integer",
+            "maximum": 65536.0,
+            "minimum": 1.0,
+            "title": "Predicates",
+            "default": 65536
+          },
+          "entities": {
+            "type": "integer",
+            "maximum": 65536.0,
+            "minimum": 1.0,
+            "title": "Entities",
+            "default": 65536
+          },
+          "scopes": {
+            "type": "integer",
+            "maximum": 65536.0,
+            "minimum": 1.0,
+            "title": "Scopes",
+            "default": 65536
+          },
+          "declarations": {
+            "type": "integer",
+            "maximum": 65536.0,
+            "minimum": 1.0,
+            "title": "Declarations",
+            "default": 65536
+          },
+          "facts": {
+            "type": "integer",
+            "maximum": 65536.0,
+            "minimum": 1.0,
+            "title": "Facts",
+            "default": 65536
+          },
+          "language_entries": {
+            "type": "integer",
+            "maximum": 65536.0,
+            "minimum": 1.0,
+            "title": "Language Entries",
+            "default": 65536
+          },
+          "source_identities": {
+            "type": "integer",
+            "maximum": 65536.0,
+            "minimum": 1.0,
+            "title": "Source Identities",
+            "default": 65536
+          },
+          "active_work_items": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Active Work Items",
+            "default": 1000
+          },
+          "active_work_bytes": {
+            "type": "integer",
+            "maximum": 1073741824.0,
+            "minimum": 1024.0,
+            "title": "Active Work Bytes",
+            "default": 67108864
+          },
+          "artifacts": {
+            "type": "integer",
+            "maximum": 524288.0,
+            "minimum": 1.0,
+            "title": "Artifacts",
+            "default": 524288
+          },
+          "snapshot_payload_bytes": {
+            "type": "integer",
+            "maximum": 2147483648.0,
+            "minimum": 1024.0,
+            "title": "Snapshot Payload Bytes",
+            "default": 2147483648
+          },
+          "snapshot_archive_bytes": {
+            "type": "integer",
+            "maximum": 2415919104.0,
+            "minimum": 1024.0,
+            "title": "Snapshot Archive Bytes",
+            "default": 2415919104
+          },
+          "model_storage_bytes": {
+            "type": "integer",
+            "maximum": 107374182400.0,
+            "minimum": 1048576.0,
+            "title": "Model Storage Bytes",
+            "default": 17179869184
+          },
+          "installation_storage_bytes": {
+            "type": "integer",
+            "maximum": 1099511627776.0,
+            "minimum": 1048576.0,
+            "title": "Installation Storage Bytes",
+            "default": 68719476736
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CapacityPolicy"
+      },
       "Catalog": {
         "properties": {
           "profile": {
@@ -5057,7 +5943,7 @@
               "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
             },
             "type": "array",
-            "maxItems": 128,
+            "maxItems": 65536,
             "minItems": 1,
             "title": "Entities"
           },
@@ -5075,7 +5961,7 @@
               "$ref": "#/components/schemas/Scope"
             },
             "type": "array",
-            "maxItems": 256,
+            "maxItems": 65536,
             "minItems": 1,
             "title": "Cells"
           }
@@ -5820,7 +6706,7 @@
             "maximum": 1000000000.0,
             "minimum": 1.0,
             "title": "Max Work",
-            "default": 6000000
+            "default": 100000000
           },
           "max_duration_ms": {
             "type": "integer",
@@ -6291,10 +7177,10 @@
           },
           "max_work": {
             "type": "integer",
-            "maximum": 1000000000.0,
+            "maximum": 1000000000000.0,
             "minimum": 1.0,
             "title": "Max Work",
-            "default": 60000000
+            "default": 2000000000
           }
         },
         "additionalProperties": false,
@@ -7006,7 +7892,7 @@
               "$ref": "#/components/schemas/SourcePermission"
             },
             "type": "array",
-            "maxItems": 100,
+            "maxItems": 65536,
             "minItems": 1,
             "title": "Sources"
           }
@@ -8117,6 +9003,16 @@
             "minimum": 1.0,
             "title": "Catalog Predicate Limit",
             "default": 65536
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapacityPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -8440,6 +9336,95 @@
         ],
         "title": "TemporalScope"
       },
+      "TransferInput": {
+        "properties": {
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Idempotency Key"
+          },
+          "kind": {
+            "type": "string",
+            "pattern": "^(import|export)$",
+            "title": "Kind"
+          },
+          "adm_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adm Id"
+          },
+          "revision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "mode": {
+            "type": "string",
+            "pattern": "^(forward|backward)$",
+            "title": "Mode",
+            "default": "backward"
+          },
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2415919104.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "idempotency_key",
+          "kind"
+        ],
+        "title": "TransferInput"
+      },
       "Upload": {
         "properties": {
           "idempotency_key": {
@@ -8574,7 +9559,7 @@
               "minLength": 1
             },
             "type": "object",
-            "maxProperties": 128,
+            "maxProperties": 65536,
             "title": "Aliases"
           },
           "parameter_units": {
@@ -8585,7 +9570,7 @@
               "type": "object"
             },
             "type": "object",
-            "maxProperties": 128,
+            "maxProperties": 65536,
             "title": "Parameter Units"
           },
           "parameter_roles": {
@@ -8601,7 +9586,7 @@
               "type": "object"
             },
             "type": "object",
-            "maxProperties": 128,
+            "maxProperties": 65536,
             "title": "Parameter Roles"
           },
           "value_aliases": {
@@ -8615,7 +9600,7 @@
               "type": "object"
             },
             "type": "object",
-            "maxProperties": 128,
+            "maxProperties": 65536,
             "title": "Value Aliases"
           }
         },

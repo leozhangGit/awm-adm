@@ -1,10 +1,10 @@
 # Model lifecycle and owner controls
 
-Models support naming, empty creation, checked snapshot import/export, independent cloning, conflict-mode changes, archive and durable deletion. All operate within the same local AWM-ADM 0.4.0 service and owned schema 19.
+Models support naming, empty creation, checked snapshot import/export, independent cloning, conflict-mode changes, archive and durable deletion. All operate within the same local AWM-ADM 0.5.0 service and owned schema 20.
 
 ## Using the collection
 
-Create an empty model or import a snapshot file from **Domain models**. Import checks its accepted theory, evidence and owner requirements locally and gives the copy an independent identity. It does not import requests, conversations, live jobs, credentials or proof status. Settings can export a portable model snapshot or create an independent sandbox copy. A whole-service backup has a different purpose: it preserves accounts, model histories, source material, operational records and accounting for recovery.
+Create an empty model or import a snapshot file from **Domain models**. Import checks its accepted theory, evidence and owner requirements locally and gives the copy an independent identity. It does not import requests, conversations, live jobs, credentials or proof status. Settings can export a portable model snapshot or create an independent sandbox copy through durable streamed transfers. Transfer status is available in Operations; failed imports activate no destination. Releasing transfer files does not delete a successfully imported model. A whole-service backup has a different purpose: it preserves accounts, model histories, source material, operational records and accounting for recovery.
 
 **Settings** contains a printable model name, conflict precedence and lifecycle controls. Renaming is a compare-and-set operation on the current name; it does not change theory, owner epoch or task authority. Backward mode preserves earlier-arriving conflicting knowledge; forward mode prefers later-arriving conflicting candidates. Both accept nonconflicting learning and enforce the same independent requirements. A switch changes future decisions only and fences prior task authority. Advanced archival retains the model/history and its existing read/export behavior; it does not delete content or implement unarchiving.
 
@@ -38,6 +38,7 @@ Local model content can be purged while the gateway is unavailable or usage rema
 | Registry `deletions`, `deletion_grants` | Retain bounded content-free reconciliation/replay records | Stage/version, generated file inventory, confirmation digest, gateway acknowledgements |
 | Gateway `dispatches`, `redactions` | Remove prompt and output; retain at-most-once tombstone and accounting delivery | Grant ID, digest, lease, status, times and sanitized usage |
 | Shared provider connections, installation accounts and prices | Preserve | Independently owned installation configuration |
+| Owned transfer and compute staging | Cancel/fence work, remove owned staged archives/output and redact transfer input/result | Opaque identity, digest and terminal status; no retained content |
 | Other models and snapshot copies | Preserve | Their independent knowledge/history |
 | Downloaded exports, external backups, third-party provider storage | Outside active-instance deletion | Deletion makes no claim to erase these copies |
 
@@ -55,6 +56,6 @@ All controls use the shared login-free local HTTP boundary, including same-origi
 
 An identical delete retry returns the original operation even after purge; a changed meaning under the same key fails. A second identity for an already-deleting model cannot create another cleanup. Old model routes return `410 gone` where a valid model-scoped operation reaches the fence; revoked credentials fail authentication/authorization first. Invalid route inputs can fail schema validation before resource lookup. Old global import/export operation views stop returning deleted content immediately.
 
-Owned schema 19 stores deletion progress in registry `deletions` and `deletion_grants` tables. The gateway retains its own idempotent redaction ledger. Startup does not reopen deleting models. Paired backup/restore preserves deletion progress, minimal tombstones and all retained uncertainty; restored connection and client authority remain disabled. An older external backup is an independent copy and can restore knowledge that was present when that backup was captured.
+Owned schema 20 stores deletion progress in registry `deletions` and `deletion_grants` tables. The gateway retains its own idempotent redaction ledger. Startup does not reopen deleting models. Paired backup/restore preserves deletion progress, minimal tombstones and all retained uncertainty; restored connection and client authority remain disabled. An older external backup is an independent copy and can restore knowledge that was present when that backup was captured.
 
 Accepted teaching-intent evidence is portable with the snapshot, including original selected request/clarification text and exact binding digests. It does not require operational conversation/task tables in the imported model. Its caller classifications remain assertions about intent, not authenticated review or external truth. Old evidence is not retroactively classified. Temporal bindings may carry a minimal checked catalog fragment; legacy full-catalog bindings retain their exact identity and cold validation.

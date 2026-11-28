@@ -22,6 +22,7 @@ class AdmissionView(ClosedModel):
     accepted_context: dict | None = None
     diagnostic: dict | None = None
     effects: dict | None = None
+    changes_url: str | None = None
     evidence: list[str] = Field(default_factory=list)
 
 
@@ -81,6 +82,11 @@ def admissions(store, key, execution):
                         accepted_context=data.get("accepted_context"),
                         diagnostic=error or data.get("diagnostic"),
                         effects=data.get("effects") if classification == "accepted" else None,
+                        changes_url=f"/api/v1/adms/{key}/candidates/{row['id']}/changes"
+                        if classification == "accepted"
+                        and data.get("accepted_revision")
+                        and data.get("decision_revision")
+                        else None,
                         evidence=report.get("evidence", []) if classification == "accepted" else [],
                     ).model_dump()
                 )

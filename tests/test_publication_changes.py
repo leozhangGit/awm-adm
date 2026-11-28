@@ -70,6 +70,84 @@ def test_bounded_and_legacy_reports_never_claim_complete_changes():
     assert rejected["entries"] == [] and rejected["text"] == ""
 
 
+def test_change_pages_are_complete_and_pinned_beyond_chat_preview(app_runtime):
+    from awm_adm.capacity.changes import page
+    from awm_adm.capacity.policy import CapacityPolicy
+    from awm_adm.runtime.protocol import RuntimeFault
+
+    rt = app_runtime
+    before_instance = Instance()
+    before = validate_snapshot(before_instance.export_snapshot())
+    instance = Instance(
+        {
+            "profile": "finite-v0",
+            "declarations": {
+                f"many.flag{i:04d}": function({}, integer(0, 5), literal(2)) for i in range(1600)
+            },
+        },
+        budget=Budget(100000000, 120),
+    )
+    effects = publication_effects(before, instance, Budget(100000000, 120))
+    assert effects["representation"] == "revision_diff_pages"
+    assert effects["counts"]["added"] == 1600 and not effects["complete"]
+    assert len(dumps(effects)) < 100000
+    key = rt.create("Paged changes")["id"]
+    prior = rt.store.info(key)
+    rt.store.capacity_policy = CapacityPolicy(artifacts=8192)
+    from hashlib import sha256
+    from uuid import uuid4
+
+    # Authored historical fixture: both independently checked models are retained
+    # under one owner. No provider or policy-update endpoint creates this fixture.
+    revision = str(uuid4())
+    current = {
+        **prior,
+        "revision_id": revision,
+        "theory_version": instance.model.version,
+        "support_root": instance.info()["support_root"],
+    }
+    with rt.store.db(key) as db, rt.store.transaction(db):
+        raw = rt.store.persist_snapshot(
+            db, key, instance.export_snapshot(large=True, budget=Budget(100000000, 120))
+        )
+        db.execute(
+            "INSERT INTO revisions(id,context,payload,digest) VALUES(?,?,?,?)",
+            (revision, dumps(current), raw, sha256(raw).hexdigest()),
+        )
+    with rt.store.db(key) as db:
+        db.execute(
+            "INSERT INTO learning_receipts(id,episode,status,data) VALUES(?,?,?,?)",
+            (
+                "synthetic-receipt",
+                "synthetic-episode",
+                "accepted",
+                dumps(
+                    {
+                        "decision_revision": prior["revision_id"],
+                        "accepted_revision": current["revision_id"],
+                        "effects": effects,
+                    }
+                ),
+            ),
+        )
+    cursor, seen = None, []
+    while True:
+        result = page(rt.store, key, "synthetic-receipt", cursor)
+        assert result["total"] == 1600 and result["before_revision"] == prior["revision_id"]
+        assert result["after_revision"] == current["revision_id"]
+        assert len(result["items"]) == 100
+        assert all(e["kind"] == "added" for e in result["items"])
+        seen.extend(e["symbol"] for e in result["items"])
+        if result["complete"]:
+            break
+        cursor = result["next_cursor"]
+    assert len(set(seen)) == len(seen) == 1600
+    rt.store.change(key, prior["policy_epoch"], mode="forward")
+    assert page(rt.store, key, "synthetic-receipt", cursor)["after_revision"] == current["revision_id"]
+    with pytest.raises(RuntimeFault):
+        page(rt.store, key, "synthetic-receipt", "invalid")
+
+
 def test_unsupported_expression_is_explicitly_abbreviated():
     body = function(
         {}, integer(0, 5), {"op": "if", "condition": literal(True), "then": literal(1), "else": literal(2)}
@@ -142,7 +220,10 @@ def test_source_admission_reports_all_checked_work(app_runtime, monkeypatch):
         if task["operation"] != "source_admit":
             return original(task, **kwargs)
         budget = Budget(task["limits"]["max_work"], task["limits"]["max_duration_ms"] / 1000)
-        result = compute(task, budget)
+        from awm_adm.runtime.handles import decode_task, encode_task
+
+        with decode_task(encode_task(task), budget=budget) as local_task:
+            result = compute(local_task, budget)
         observed.append((result["work"], budget.used))
         return result
 

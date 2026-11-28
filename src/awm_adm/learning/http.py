@@ -15,6 +15,7 @@ class Sync(ClosedModel):
     public_key: dict
     acknowledgments: list[dict] = Field(default_factory=list, max_length=20)
     deletion_acknowledgments: list[str] = Field(default_factory=list, max_length=100)
+    storage: dict | None = None
 
 
 class Dispatch(ClosedModel):
@@ -91,7 +92,9 @@ def private(app, role, service):
 
     @app.post("/internal/m5/synchronize", dependencies=[Depends(gateway)])
     def synchronize(body: Sync):
-        return service.synchronize(body.public_key, body.acknowledgments, body.deletion_acknowledgments)
+        return service.synchronize(
+            body.public_key, body.acknowledgments, body.deletion_acknowledgments, body.storage
+        )
 
     @app.post("/internal/m5/authorize", dependencies=[Depends(gateway)])
     def authorize(body: Dispatch):

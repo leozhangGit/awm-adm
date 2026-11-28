@@ -64,7 +64,7 @@ class PolicyInput(ClosedModel):
     expected_revision: Identifier
     expected_generation: int = Field(ge=0)
     projection: Projection | Catalog | None
-    sources: list[SourcePermission] = Field(min_length=1, max_length=100)
+    sources: list[SourcePermission] = Field(min_length=1, max_length=65_536)
 
     @model_validator(mode="after")
     def unique(self) -> Self:

@@ -152,7 +152,7 @@ class Coordinator:
             # Cancellation may have committed before this child was registered.
             if self.store.request(key, lease["id"])["status"] != "evaluating":
                 return
-            rev = self.store.revision(key, lease["revision"])
+            rev = self.store.revision(key, lease["revision"], handle=True)
             body = lease["envelope"]
             task = {
                 "operation": "query",
@@ -233,15 +233,17 @@ class Coordinator:
                     raise RuntimeFault("conflict", "Operation key already names different input")
                 return self.operation_info(old["id"])
             if (
-                db.execute("SELECT count(*) FROM operations").fetchone()[0]
-                >= self.runtime.config.runtime.queue_items_per_adm
+                db.execute(
+                    "SELECT count(*) FROM operations WHERE status IN ('received','running')"
+                ).fetchone()[0]
+                >= self.store.limits.queue_items_per_adm
             ):
-                raise RuntimeFault("quota_exceeded", "Retained operation limit reached")
+                raise RuntimeFault("quota_exceeded", "Active model operation queue is full")
             self.store.capacity(len(raw) + 4096)
             if adm:
                 self.store.info(adm)
             if kind == "export":
-                rev = self.store.revision(adm)
+                rev = self.store.revision(adm, include_snapshot=False)
                 body = {**body, "revision_id": rev["revision_id"]}
             uid = str(uuid4())
             db.execute(

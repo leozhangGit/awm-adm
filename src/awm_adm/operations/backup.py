@@ -21,8 +21,43 @@ MARKERS = {
     "app": (".awm-adm-v2", "awm-adm-store/2\n", ".owner.lock"),
     "gateway": (".awm-gateway-v1", "awm-gateway/1\n", ".gateway-owner"),
 }
-MAX_FILES = 1003
-MAX_BYTES = 6 * 1024**3
+MAX_FILES = 1_001_004
+# Structural recovery bounds cover the supported installation allowance, not
+# the former default installation size. Configured growth can be lowered below
+# existing retained data without preventing its backup.
+MAX_BYTES = 1024**4 + 64 * 1024**2
+MAX_MANIFEST_BYTES = 256 * 1024**2
+
+
+def transfer_names(app, schema):
+    if schema < 20:
+        return []
+    from ..runtime.storage import identifier
+
+    result = []
+    with read_db(app / "registry.db") as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='snapshot_transfers'").fetchone():
+            return []
+        for row in db.execute("SELECT id,body FROM snapshot_transfers"):
+            item = loads(row["body"])
+            if item.get("retained") is False:
+                continue
+            if not row["id"].startswith("transfer-") or str(UUID(row["id"][9:])) != row["id"][9:]:
+                raise ValueError("Invalid retained transfer identity")
+            owner = item["input"].get("adm_id") or "installation"
+            if owner != "installation":
+                identifier(owner)
+            name = f"staging/{owner}/{row['id']}/snapshot.adm"
+            path = safe_path(app / name)
+            if path.exists():
+                if not path.is_file() or path.stat().st_nlink != 1:
+                    raise ValueError("Transfer payload is not a private file")
+                result.append(name)
+            elif item["status"] == "uploading" or (
+                item["status"] == "completed" and item["kind"] == "export"
+            ):
+                raise ValueError("Retained transfer bytes are missing")
+    return result
 
 
 def safe_path(path):
@@ -140,6 +175,7 @@ def backup(app, gateway, destination):
         if roots["app"] == roots["gateway"] or any(destination.is_relative_to(r) for r in roots.values()):
             raise ValueError("Recovery destination must be outside both stores")
         names = {"app": database_names(roots["app"]), "gateway": ["gateway.db"]}
+        transfers = transfer_names(roots["app"], SCHEMA_VERSION)
         total = 0
         for kind, entries in names.items():
             for name in entries:
@@ -151,8 +187,11 @@ def backup(app, gateway, destination):
                     )
         # Logical pages include committed WAL growth; the main file alone can be
         # much smaller than the database we are about to copy.
-        if total > MAX_BYTES or sum(map(len, names.values())) + 2 > MAX_FILES:
+        total += sum((roots["app"] / name).stat().st_size for name in transfers)
+        if total > MAX_BYTES or sum(map(len, names.values())) + len(transfers) + 2 > MAX_FILES:
             raise ValueError("Backup exceeds supported envelope")
+        if shutil.disk_usage(destination.parent).free < total + 64 * 1024**2:
+            raise ValueError("Backup needs space for its full captured payload")
         with staging(destination) as out:
             files = {}
             for kind, root in roots.items():
@@ -167,8 +206,18 @@ def backup(app, gateway, destination):
                         copied.execute("PRAGMA journal_mode=DELETE")
                         check_db(copied, kind)
                     os.chmod(target / name, 0o600)
-                for path in target.iterdir():
-                    files[f"{kind}/{path.name}"] = {"bytes": path.stat().st_size, "sha256": sha(path)}
+                if kind == "app":
+                    for name in transfers:
+                        copied = target / name
+                        copied.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+                        shutil.copyfile(root / name, copied)
+                        os.chmod(copied, 0o600)
+                for path in target.rglob("*"):
+                    if path.is_file():
+                        files[f"{kind}/{path.relative_to(target)}"] = {
+                            "bytes": path.stat().st_size,
+                            "sha256": sha(path),
+                        }
             manifest = {
                 "profile": PROFILE,
                 "version": __version__,
@@ -179,7 +228,10 @@ def backup(app, gateway, destination):
                 "gateway_ciphertext_included": True,
                 "capture": "paired_exclusive_locks_sqlite_backup",
             }
-            (out / "manifest.json").write_bytes(dumps(manifest))
+            with (out / "manifest.json").open("w") as stream:
+                json.dump(manifest, stream, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            if (out / "manifest.json").stat().st_size > MAX_MANIFEST_BYTES:
+                raise ValueError("Backup inventory exceeds its structural limit")
     return {
         "profile": PROFILE,
         "status": "captured",
@@ -191,9 +243,10 @@ def backup(app, gateway, destination):
 def verify(bundle):
     root = safe_path(bundle)
     manifest_path = root / "manifest.json"
-    if manifest_path.is_symlink() or manifest_path.stat().st_size > 512_000:
+    if manifest_path.is_symlink() or manifest_path.stat().st_size > MAX_MANIFEST_BYTES:
         raise ValueError("Invalid backup manifest")
-    manifest = loads(manifest_path.read_bytes())
+    with manifest_path.open() as stream:
+        manifest = json.load(stream)
     if manifest.get("profile") != PROFILE or manifest.get("schema") not in (
         7,
         8,
@@ -207,11 +260,16 @@ def verify(bundle):
         16,
         17,
         18,
+        19,
         SCHEMA_VERSION,
     ):
         raise ValueError("Unsupported recovery bundle")
     files = manifest.get("files", {})
-    if not 4 <= len(files) <= MAX_FILES or sum(f["bytes"] for f in files.values()) > MAX_BYTES:
+    if (
+        not 4 <= len(files) <= MAX_FILES
+        or any(type(f.get("bytes")) is not int or f["bytes"] < 0 for f in files.values())
+        or sum(f["bytes"] for f in files.values()) > MAX_BYTES
+    ):
         raise ValueError("Invalid backup size")
     actual = set()
     for path in root.rglob("*"):
@@ -223,7 +281,12 @@ def verify(bundle):
         raise ValueError("Backup inventory mismatch")
     for name, record in files.items():
         parts = Path(name).parts
-        if len(parts) != 2 or parts[0] not in MARKERS or parts[1] in (".", ".."):
+        if (
+            len(parts) not in (2, 5)
+            or parts[0] not in MARKERS
+            or any(p in (".", "..") for p in parts)
+            or Path(name).is_absolute()
+        ):
             raise ValueError("Unsafe backup entry")
         path = root / name
         if path.stat().st_size != record["bytes"] or sha(path) != record["sha256"]:
@@ -233,6 +296,7 @@ def verify(bundle):
             raise ValueError("Backup marker mismatch")
     expected = {"app/" + n for n in database_names(root / "app", manifest["schema"])}
     expected |= {"app/.awm-adm-v2", "gateway/.awm-gateway-v1", "gateway/gateway.db"}
+    expected |= {"app/" + name for name in transfer_names(root / "app", manifest["schema"])}
     if set(files) != expected:
         raise ValueError("Unexpected backup file")
     for name in files:
@@ -248,10 +312,16 @@ def restore(bundle, destination):
     destination = safe_path(destination)
     if destination.is_relative_to(root):
         raise ValueError("Restore destination must be outside the backup")
+    if (
+        shutil.disk_usage(destination.parent).free
+        < sum(f["bytes"] for f in manifest["files"].values()) + 64 * 1024**2
+    ):
+        raise ValueError("Restore needs space for its full captured payload")
     with staging(destination) as out:
         for kind in MARKERS:
             (out / kind).mkdir(mode=0o700)
         for name in manifest["files"]:
+            (out / name).parent.mkdir(parents=True, mode=0o700, exist_ok=True)
             shutil.copyfile(root / name, out / name)
             os.chmod(out / name, 0o600)
         with closing(sqlite3.connect(out / "app/registry.db")) as db, db:
@@ -270,6 +340,16 @@ def restore(bundle, destination):
                 db.execute("UPDATE administrator SET generation=generation+1")
             db.execute("DELETE FROM components")
             db.execute("UPDATE learning_control SET enabled=0,generation=generation+1")
+            if manifest["schema"] >= 20:
+                for row in db.execute(
+                    "SELECT id,body FROM snapshot_transfers WHERE status IN ('queued','running')"
+                ).fetchall():
+                    item = loads(row[1])
+                    item.update(status="interrupted", error="service_restored")
+                    db.execute(
+                        "UPDATE snapshot_transfers SET status=?,body=? WHERE id=?",
+                        (item["status"], dumps(item), row[0]),
+                    )
             if manifest["schema"] >= 16:
                 db.execute(
                     "UPDATE connection_control SET state='disabled',generation=generation+1,operation_id=NULL,error=NULL"

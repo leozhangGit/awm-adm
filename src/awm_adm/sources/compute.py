@@ -3,7 +3,7 @@
 import json
 
 from ..contracts import FactClaim, SourceRecord
-from ..engine import Instance, build_candidate, validate_snapshot
+from ..engine import build_candidate, validate_snapshot
 from ..engine.artifacts import digest
 from ..engine.data import encode, read_json, thaw
 from ..engine.errors import InvalidIR
@@ -386,12 +386,26 @@ def compute(task, budget):
                 artifacts[nkey] = note
                 declarations[symbol], support[symbol] = body, [skey, nkey]
                 cells[symbol] = {"claim": fact["claim_id"], "version": row["version_key"]}
-        if len(set(existing) | set(cells)) > task["max_facts"]:
+        if len(set(existing) | set(cells)) > max(len(existing), task["max_facts"]):
             raise ValueError("Projection fact bound exceeded")
+        from ..engine.admission import dependent_closure
+        from ..learning.preservation import binding
+
+        before = checked["model"].declarations_view
+        roots = {s for s, body in declarations.items() if s in before and encode(body) != encode(before[s])}
+        preserved = dependent_closure(checked["model"], roots, budget) - declarations.keys()
+        preservation = binding(checked["model"], preserved) if len(preserved) > 32 else None
+        for symbol in sorted(preserved) if preservation is None else ():
+            budget.tick()
+            declarations[symbol] = thaw(before[symbol])
+            origin = thaw(read_json(checked["blobs"][checked["support"][symbol]]))
+            support[symbol] = list(origin["evidence"])
+            for evidence_id in origin["evidence"]:
+                artifacts[evidence_id] = thaw(read_json(checked["blobs"][evidence_id]))
         from ..teaching.intent import attach as attach_intent
 
         sources, support = attach_intent(
-            task.get("teaching_intent"), declarations, set(), list(artifacts.values()), support
+            task.get("teaching_intent"), declarations, preserved, list(artifacts.values()), support
         )
         candidate = build_candidate(
             checked["model"],
@@ -400,19 +414,26 @@ def compute(task, budget):
             evidence=sources,
             evidence_by_symbol=support,
         )
-        return {"package": transport(candidate), "preview": declarations, "cells": cells, "work": budget.used}
+        return {
+            "package": transport(candidate),
+            "preview": declarations,
+            "cells": cells,
+            **({"local_preservation": preservation} if preservation else {}),
+            "work": budget.used,
+        }
     if task["operation"] == "source_admit":
         current = validate_snapshot(unpack(task["current_snapshot"]), budget=budget)
         context = task["context"]
-        instance = Instance(
-            current["model"].document(), mode=context["mode"], policy=current["conformance"], budget=budget
-        )
-        instance._instance_id, instance._epoch = context["instance_id"], context["policy_epoch"]
-        instance._sequence = task["receipt_sequence"] - 1
-        instance._blobs, instance._support = dict(current["blobs"]), dict(current["support"])
-        instance._lineage = thaw(current["lineage"])
+        from ..runtime.resume import owned_instance
+
+        instance = owned_instance(current, context, task["receipt_sequence"])
         instance._models[checked["model"].version] = checked["model"]
-        instance.receive(package(task["package"]), review_required=False)
+        incoming = package(task["package"])
+        if task.get("local_preservation"):
+            from ..learning.preservation import expand_bound
+
+            incoming = expand_bound(incoming, checked, task["local_preservation"], budget)
+        instance.receive(incoming, review_required=False)
         decision = instance.decide_next(budget=budget)
         result = {"status": decision["status"], "decision": thaw(decision["decision"]), "work": budget.used}
         if decision["status"] == "accepted":
@@ -427,14 +448,16 @@ def compute(task, budget):
                 after_facts=projected(after, budget),
             )
             result.update(
-                snapshot=pack(instance.export_snapshot(budget=budget)),
+                snapshot=pack(instance.export_snapshot(budget=budget, large=True), budget=budget),
                 context=instance.info(),
                 symbols=list(instance._model.index),
                 work=budget.used,
             )
         return result
     if task["operation"] == "source_dispute":
-        support, blobs = dict(checked["support"]), dict(checked["blobs"])
+        from ..engine.artifact_views import copy_blobs
+
+        support, blobs = dict(checked["support"]), copy_blobs(checked["blobs"])
         affected = []
         for symbol, entry in projected(checked, budget).items():
             identity = entry["claim"]["source"]
@@ -486,7 +509,9 @@ def compute(task, budget):
             "lineage": checked["lineage"],
         }
         return {
-            "snapshot": pack(export_instance(pinned, state=checked["state"], budget=budget)),
+            "snapshot": pack(
+                export_instance(pinned, state=checked["state"], budget=budget, large=True), budget=budget
+            ),
             "context": context,
             "affected": affected,
             "work": budget.used,

@@ -17,16 +17,19 @@ class Runtime:
         self.config = config
         self._lock = RLock()
         self._closed = False
-        self.store = Store(config.server.data_dir, config.runtime)
+        self.store = Store(config.server.data_dir, config.runtime, capacity_policy=config.capacity)
         try:
             from ..service_settings import ServiceSettings
 
             self.settings = ServiceSettings(self)
-            self.supervisor = Supervisor(config.runtime.serving_processes)
+            self.supervisor = Supervisor(config.runtime.serving_processes, store=self.store)
             self.lean = self._lean_status()
             from ..lifecycle.service import Lifecycle
 
             self.lifecycle = Lifecycle(self)
+            from ..capacity.transfers import Transfers
+
+            self.transfers = Transfers(self, start=start_scheduler)
             from ..application.coordinator import Coordinator
 
             self.coordinator = Coordinator(self, start=start_scheduler)
@@ -50,7 +53,15 @@ class Runtime:
                 self.conversations.start_worker()
                 self.sources.start_worker()
         except BaseException:
-            for name in ("conversations", "sources", "language", "learning", "coordinator"):
+            for name in (
+                "conversations",
+                "sources",
+                "language",
+                "learning",
+                "coordinator",
+                "transfers",
+                "supervisor",
+            ):
                 component = getattr(self, name, None)
                 if component is not None:
                     component.close()
@@ -119,7 +130,7 @@ class Runtime:
             query = normalize_query(query, caps)
         with self._lock:
             context = self.store.info(key)
-            snapshot = self.store.snapshot(key)
+            snapshot = self.store.revision(key, context["revision_id"], handle=True)["snapshot"]
             lease = self.store.claim(key, query, context, caps["max_duration_ms"] / 1000 + 3)
         try:
             result = self.supervisor.run(
@@ -164,6 +175,8 @@ class Runtime:
                 self.language.close()
                 self.learning.close()
                 self.coordinator.close()
+                self.transfers.close()
+                self.supervisor.close()
                 # Revoke every outstanding generation before releasing ownership.
                 for row in self.store.list():
                     if row["status"] == "ready":

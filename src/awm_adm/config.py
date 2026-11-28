@@ -7,6 +7,7 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 
 from .access_policy import TrustedClients
+from .capacity.policy import CapacityPolicy
 from .contracts import ClosedModel, RequestLimits
 from .llm_limits import LLMPolicy, aggregate, resolve_call
 from .wire import MAX_DOCUMENT_BYTES
@@ -42,8 +43,8 @@ class RuntimeLimits(ClosedModel):
     conversation_check_processes: int = Field(default=1, ge=1, le=4)
     queue_items_per_adm: int = Field(default=1000, ge=1, le=100_000)
     queue_bytes_per_adm: int = Field(default=67_108_864, ge=1024, le=1_073_741_824)
-    instance_storage_bytes: int = Field(default=536_870_912, ge=1_048_576, le=107_374_182_400)
-    installation_storage_bytes: int = Field(default=5_368_709_120, ge=1_048_576, le=1_099_511_627_776)
+    instance_storage_bytes: int = Field(default=17_179_869_184, ge=1_048_576, le=107_374_182_400)
+    installation_storage_bytes: int = Field(default=68_719_476_736, ge=1_048_576, le=1_099_511_627_776)
 
     @model_validator(mode="after")
     def nested_limits(self) -> Self:
@@ -61,7 +62,7 @@ class EpisodeLimits(ClosedModel):
     max_calls: int = Field(default=3, ge=1, le=100)
     max_input_tokens: int = Field(default=384_000, ge=1, le=10_000_000)
     max_output_tokens: int = Field(default=24_576, ge=1, le=10_000_000)
-    max_work: int = Field(default=6_000_000, ge=1, le=1_000_000_000)
+    max_work: int = Field(default=100_000_000, ge=1, le=1_000_000_000)
     max_duration_ms: int = Field(default=720_000, ge=1, le=86_400_000)
     no_progress_attempts: int = Field(default=2, ge=1, le=100)
     private_draft_bytes: int = Field(default=2_097_152, ge=1024, le=16_777_216)
@@ -92,9 +93,9 @@ class Quotas(ClosedModel):
 
 class EpisodePolicy(ClosedModel):
     max_calls: int = Field(default=3, ge=1, le=100)
-    max_work: int = Field(default=6_000_000, ge=1, le=1_000_000_000)
+    max_work: int = Field(default=100_000_000, ge=1, le=1_000_000_000)
     no_progress_attempts: int = Field(default=2, ge=1, le=100)
-    private_draft_bytes: int = Field(default=2_097_152, ge=1024, le=16_777_216)
+    private_draft_bytes: int = Field(default=262_144, ge=1024, le=16_777_216)
 
     @model_validator(mode="after")
     def useful_stop(self) -> Self:
@@ -116,9 +117,9 @@ class Sources(ClosedModel):
     item_bytes: int = Field(default=262_144, ge=1, le=2_097_152)
     batch_bytes: int = Field(default=2_097_152, ge=1, le=2_097_152)
     max_claims_per_item: int = Field(default=100, ge=1, le=1000)
-    projection_entities: int = Field(default=128, ge=1, le=4096)
-    projection_intervals: int = Field(default=256, ge=1, le=4096)
-    projection_facts: int = Field(default=4096, ge=1, le=65_536)
+    projection_entities: int = Field(default=65_536, ge=1, le=65_536)
+    projection_intervals: int = Field(default=65_536, ge=1, le=65_536)
+    projection_facts: int = Field(default=65_536, ge=1, le=65_536)
     feed_enabled_by_default: bool = False
 
     @model_validator(mode="after")
@@ -158,6 +159,7 @@ class AppConfig(ClosedModel):
     learning: Learning = Field(default_factory=Learning)
     llm: LLMPolicy = Field(default_factory=LLMPolicy)
     sources: Sources = Field(default_factory=Sources)
+    capacity: CapacityPolicy | None = None
     retention: Retention = Field(default_factory=Retention)
     proof: Proof = Field(default_factory=Proof)
 
@@ -167,6 +169,10 @@ class AppConfig(ClosedModel):
         call = call or resolve_call(self.llm.call)
         options = overrides or {}
         policy = policy if policy is not None else self.learning.episode.model_dump()
+        # Legacy configuration remains readable. New work must not advertise a
+        # draft larger than the unchanged construction validator can accept.
+        policy = dict(policy)
+        policy["private_draft_bytes"] = min(policy["private_draft_bytes"], 262_144)
         count = options.get("max_calls", policy["max_calls"])
         for name, cap in policy.items():
             if options.get(name, cap) > cap:
@@ -189,6 +195,8 @@ class AppConfig(ClosedModel):
             raise ValueError("Source batch exceeds HTTP body limit")
         if self.sources.batch_bytes > self.runtime.queue_bytes_per_adm:
             raise ValueError("Source batch exceeds queue capacity")
+        if self.capacity is not None:
+            self.capacity.require_supported()
         return self
 
 

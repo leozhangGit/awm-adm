@@ -7,7 +7,7 @@
           "items": {
             "$ref": "#/$defs/Scope"
           },
-          "maxItems": 256,
+          "maxItems": 65536,
           "minItems": 1,
           "title": "Cells",
           "type": "array"
@@ -19,7 +19,7 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
             "type": "string"
           },
-          "maxItems": 128,
+          "maxItems": 65536,
           "minItems": 1,
           "title": "Entities",
           "type": "array"

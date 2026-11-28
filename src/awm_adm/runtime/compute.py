@@ -1,10 +1,11 @@
-"""Trusted one-shot local computation. Receives immutable data, never store handles."""
+"""Trusted one-shot computation over immutable data or owned read-only snapshots."""
 
 import math
 import os
 import resource
 import socket
 import sys
+import time
 
 from ..engine import Budget, Instance, validate_snapshot
 from ..engine.artifacts import digest
@@ -15,12 +16,12 @@ from ..engine.execution import execute, normalize_query
 from ..engine.lean_backend import LeanBackend
 from ..engine.results import bind_result
 from ..engine.snapshots import export_instance
-from .protocol import MAX_MESSAGE, dumps, loads, pack, unpack
+from .protocol import MAX_MESSAGE, RuntimeFault, dumps, loads, pack, unpack
 
 
-def compute(task):
+def compute(task, *, budget=None):
     limits = task["limits"]
-    budget = Budget(limits["max_work"], limits["max_duration_ms"] / 1000)
+    budget = budget or Budget(limits["max_work"], limits["max_duration_ms"] / 1000)
     if task["operation"].startswith("teaching_"):
         from ..teaching.compute import compute as teaching_compute
 
@@ -39,18 +40,28 @@ def compute(task):
         return learning_compute(task, budget)
     if task["operation"] == "prepare":
         instance = (
-            Instance.restore(unpack(task["snapshot"]), mode=task["mode"], budget=budget)
+            Instance.restore(
+                unpack(task["snapshot"]),
+                mode=task["mode"],
+                budget=budget,
+                max_versions=3,
+                max_records=1,
+                max_retained_bytes=4_831_838_208,
+                retain_snapshot_report=True,
+            )
             if task.get("snapshot") is not None
             else Instance(mode=task["mode"], budget=budget)
         )
-        if (task.get("snapshot") or {}).get("profile") == "awm-adm-service-snapshot/1":
+        from .protocol import temporal_features
+
+        if task.get("snapshot") is not None and temporal_features(unpack(task["snapshot"])):
             from ..sources.compute import projected
 
             projected(
                 {"model": instance._model, "support": instance._support, "blobs": instance._blobs}, budget
             )
-        snapshot = instance.export_snapshot(state=instance.initial_state(), budget=budget)
-        return {"snapshot": pack(snapshot), "context": instance.info()}
+        snapshot = instance.export_snapshot(state=instance.initial_state(), budget=budget, large=True)
+        return {"snapshot": pack(snapshot, budget=budget), "context": instance.info(), "work": budget.used}
     if task["operation"] in ("export", "requirements"):
         checked = validate_snapshot(unpack(task["snapshot"]), budget=budget)
         policy = (
@@ -66,10 +77,11 @@ def compute(task):
             "blobs": checked["blobs"],
             "support": checked["support"],
             "lineage": checked["lineage"],
+            "admission_root": checked["manifest"]["admission_root"],
         }
-        snapshot = export_instance(pinned, state=checked["state"], budget=budget)
+        snapshot = export_instance(pinned, state=checked["state"], budget=budget, large=True)
         context = {**task["context"], "conformance_root": digest(encode(policy))}
-        return {"snapshot": pack(snapshot), "context": context}
+        return {"snapshot": pack(snapshot, budget=budget), "context": context, "work": budget.used}
     if task["operation"] != "query":
         raise ValueError("Unsupported compute operation")
     # Cold admission, owner checks and actual execution share the same request budget.
@@ -112,11 +124,17 @@ def compute(task):
 
 
 def main():
+    started = time.monotonic()
+    budget = None
     try:
-        task = loads(sys.stdin.buffer.read(MAX_MESSAGE + 1))
+        from .handles import decode_task
+
+        envelope = loads(sys.stdin.buffer.read(MAX_MESSAGE + 1))
+        task = envelope["task"]
         seconds = math.ceil(task["limits"]["max_duration_ms"] / 1000) + 2
         resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_MESSAGE, MAX_MESSAGE))
+        file_limit = max(MAX_MESSAGE, envelope.get("output", {}).get("archive_limit", MAX_MESSAGE))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (file_limit, file_limit))
         resource.setrlimit(resource.RLIMIT_NOFILE, (128, 128))
         if sys.platform == "linux":
             # Lean's bundled runtime needs more than 1 GiB of virtual address
@@ -138,8 +156,36 @@ def main():
             ctypes.CDLL(None).prctl(1, signal.SIGKILL)
             if os.getppid() != parent:
                 return 1
-        response = {"ok": True, "value": compute(task)}
+        from .output import sink
+
+        budget = Budget(task["limits"]["max_work"], task["limits"]["max_duration_ms"] / 1000)
+        with decode_task(envelope, budget=budget) as task, sink(envelope.get("output")):
+            response = {"ok": True, "value": compute(task, budget=budget)}
+    except ResourceLimit as error:
+        # Only receiver-authored classifications and numeric work accounting
+        # cross this boundary, never source/provider content from an exception.
+        reasons = {
+            "Computation budget exhausted": "local_budget",
+            "Library retention limit reached; export or create another instance": "adapter_retention",
+            "Snapshot exceeds its payload allowance": "snapshot_payload",
+            "Snapshot closure exceeds limits": "snapshot_closure",
+            "Streamed snapshot artifact count exceeds limit": "artifact_count",
+            "Streamed snapshot payload exceeds limit": "snapshot_payload",
+            "Streamed snapshot archive exceeds limit": "snapshot_archive",
+            "Structural document exceeds byte limit": "structural_bytes",
+        }
+        response = {
+            "ok": False,
+            "error": error.code,
+            "diagnostic": {
+                "reason": reasons.get(str(error), "local_capacity"),
+                "work": budget.used if budget else 0,
+                "elapsed_ms": int((time.monotonic() - started) * 1000),
+            },
+        }
     except ADMError as error:
+        response = {"ok": False, "error": error.code}
+    except RuntimeFault as error:
         response = {"ok": False, "error": error.code}
     except Exception:
         response = {"ok": False, "error": "invalid_compute_input"}

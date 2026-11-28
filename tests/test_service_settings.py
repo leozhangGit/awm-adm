@@ -198,7 +198,7 @@ def test_schema_18_migration_preserves_rows_and_rolls_back_atomically(tmp_path):
 
     class Fail(sqlite3.Connection):
         def execute(self, sql, *args):
-            if sql.startswith("PRAGMA user_version=19"):
+            if sql.startswith("PRAGMA user_version=20"):
                 raise RuntimeError("authored rollback fault")
             return super().execute(sql, *args)
 
@@ -209,5 +209,57 @@ def test_schema_18_migration_preserves_rows_and_rolls_back_atomically(tmp_path):
         assert db.execute("PRAGMA user_version").fetchone()[0] == 18
     with sqlite3.connect(path) as db:
         migrate(db, "registry")
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 19
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 20
         assert db.execute("SELECT revision,body FROM service_settings").fetchone() == (0, None)
+
+
+def test_startup_capacity_preserves_customized_legacy_source_and_storage_limits(tmp_path):
+    from awm_adm.config import AppConfig
+    from awm_adm.runtime.service import Runtime
+
+    config = AppConfig.model_validate(
+        {
+            "server": {"data_dir": str(tmp_path / "data")},
+            "sources": {"projection_entities": 17, "projection_intervals": 31, "projection_facts": 47},
+            "runtime": {"instance_storage_bytes": 100_000_000, "installation_storage_bytes": 900_000_000},
+        }
+    )
+    rt = Runtime(config, start_scheduler=False)
+    try:
+        policy = rt.settings.values.capacity
+        assert (policy.entities, policy.scopes, policy.facts) == (17, 31, 47)
+        assert (policy.model_storage_bytes, policy.installation_storage_bytes) == (100_000_000, 900_000_000)
+    finally:
+        rt.close()
+
+
+def test_explicit_startup_capacity_sets_predicate_default_and_saved_settings_take_precedence(tmp_path):
+    from awm_adm.config import AppConfig
+    from awm_adm.runtime.service import Runtime
+
+    config = AppConfig.model_validate(
+        {
+            "server": {"data_dir": str(tmp_path / "data")},
+            "capacity": {"predicates": 128},
+            "sources": {"catalog_predicate_limit": 256},
+        }
+    )
+    rt = Runtime(config, start_scheduler=False)
+    try:
+        settings = rt.settings.get()
+        assert settings["values"]["catalog_predicate_limit"] == 128
+        assert settings["defaults"]["catalog_predicate_limit"] == 128
+        assert rt.store.capacity_policy.predicates == 128
+        # The public compatibility field remains authoritative on a save.
+        settings["values"]["catalog_predicate_limit"] = 64
+        rt.settings.update({"expected_revision": settings["revision"], "values": settings["values"]})
+    finally:
+        rt.close()
+    rt = Runtime(config, start_scheduler=False)
+    try:
+        settings = rt.settings.get()
+        assert settings["defaults"]["catalog_predicate_limit"] == 128
+        assert settings["values"]["catalog_predicate_limit"] == 64
+        assert rt.store.capacity_policy.predicates == 64
+    finally:
+        rt.close()

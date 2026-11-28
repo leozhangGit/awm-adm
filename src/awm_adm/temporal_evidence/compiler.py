@@ -88,17 +88,20 @@ def project(task, checked, budget, existing):
         support[symbol] = [skey, nkey]
         cells[symbol] = {"claim": f["claim_id"], "version": row["version_key"]}
         prospective.append({"symbol": symbol, "claim": f, "series": s, "proposed": True})
-    if len(set(existing) | set(cells)) > task["max_facts"]:
+    if len((set(existing) - retractions) | set(cells)) > max(len(existing), task["max_facts"]):
         raise ValueError("Combined temporal fact limit exceeded")
-    before = checked["model"].document()["declarations"]
+    before = checked["model"].declarations_view
     roots = {s for s, d in definitions.items() if s in before and encode(before[s]) != encode(d)}
     preserved = dependent_closure(checked["model"], roots | retractions, budget) - definitions.keys()
+    local_preservation = None
     if len(preserved) > 32:
-        raise ValueError("Temporal replacement dependency bound exceeded")
-    for symbol in sorted(preserved):
+        from ..learning.preservation import binding
+
+        local_preservation = binding(checked["model"], preserved)
+    for symbol in sorted(preserved) if local_preservation is None else ():
         budget.tick()
         # Retain the exact body and exact prior evidence; the kernel rechecks its new dependencies.
-        definitions[symbol] = before[symbol]
+        definitions[symbol] = thaw(before[symbol])
         origin = thaw(read_json(checked["blobs"][checked["support"][symbol]]))
         support[symbol] = list(origin["evidence"])
         for key in origin["evidence"]:
@@ -118,4 +121,10 @@ def project(task, checked, budget, existing):
     )
     from ..learning.compute import transport
 
-    return {"package": transport(package), "preview": definitions, "cells": cells, "work": budget.used}
+    return {
+        "package": transport(package),
+        "preview": definitions,
+        "cells": cells,
+        **({"local_preservation": local_preservation} if local_preservation else {}),
+        "work": budget.used,
+    }

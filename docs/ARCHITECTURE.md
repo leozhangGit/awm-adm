@@ -67,7 +67,7 @@ The project skill resolves discoverable factual gaps using relevant project mate
 
 The registry, per-model SQLite stores and gateway ledger have separate transaction boundaries. Durable intents reconcile cross-store handoffs. Publication commits model/support/decision changes atomically within an ADM. Context generations, cancellation and deletion fence stale work.
 
-Current owned schema is 19. Startup transactionally reconciles supported older stores and refuses foreign or future versions. Restoration preserves uncertain accounting while disabling remote authority and revoking operational credentials. Independent model snapshots recheck content and requirements without copying accounts, conversations or provider credentials.
+Current owned schema is 20. Startup transactionally reconciles supported older stores and refuses foreign or future versions. Restoration preserves uncertain accounting while disabling remote authority and revoking operational credentials. Independent model snapshots recheck content and requirements without copying accounts, conversations or provider credentials.
 
 ## Repository map
 
@@ -88,3 +88,9 @@ Development history and private operational material are not build dependencies 
 ## Temporal evidence
 
 The service temporal adapter keeps instant observations, uncertain occurrences, interval validity, whole-period values and attributed reports distinct. It compiles accepted claims to ordinary finite constants with checked semantic/source bindings. Temporal filtering and coverage checking occur in bounded local compute, using the same publication, dependency and source-hold machinery. The algebraic kernel and certificate encodings are unchanged. See [temporal evidence](TEMPORAL_EVIDENCE.md).
+
+## Model growth and bounded access
+
+Each model stores immutable canonical artifacts by digest and retains revision manifests and exact support references. This shares unchanged bytes without sharing ownership across models. Separate derived indexes provide bounded symbol, dependency, registry and evidence pages; an index is never proof or accepted authority. Catalog selection for a provider carries explicit coverage and stays small independently of accumulated model size.
+
+Large snapshots and private compute use streamed containers and receiver-owned read-only handles. Checked output is staged under reservations and published only after the original revision/policy/cancellation fences pass. Maintenance phases share one durable work/time envelope. Active queue bounds and retained history are separate; a completed record does not occupy an active-work slot. [Model capacity](CAPACITY.md) specifies the counts, byte bounds, migration, failure handling and verification gate.

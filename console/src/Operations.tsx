@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api.ts";
 import { Badge, Notice } from "./components.tsx";
 import type { Adm } from "./types.ts";
+import { SnapshotTransfers } from "./SnapshotTransfers.tsx";
 
 type Diagnostics = {
   created_at_ms: number;
@@ -200,6 +201,7 @@ export function Operations() {
           </section>
         </>
       )}
+      <SnapshotTransfers />
     </>
   );
 }

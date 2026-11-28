@@ -58,7 +58,7 @@ def test_automatic_teach_uses_acquisition_cap_and_remaining_parent_deadline(
     key, uid = preparation(rt, gw)
     t = task(rt, key, uid)
     now = rt.conversations.now()
-    assert 0 < t["execution"]["deadline_ms"] - now <= 4 * (60000 + cap) + 60000
+    assert 0 < t["execution"]["deadline_ms"] - now <= 4 * (60000 + cap) + 60000 + 900000
     monkeypatch.setattr(rt.conversations, "now", lambda: now)
     t["execution"]["deadline_ms"] = now + parent_remaining
     rt.conversations.teaching.execution.persist(key, t)
@@ -83,7 +83,7 @@ def test_acquisition_deadline_reaches_gateway_and_preserves_shorter_bounds(
     options = {} if explicit_ms is None else {"call_limits": {"max_duration_ms": explicit_ms}}
     saved = episode(rt, key, c, **options)
     assert saved["body"]["call_limits"]["max_duration_ms"] == (explicit_ms or 360000)
-    assert saved["deadline"] - saved["created"] == 3 * (60 + (explicit_ms or 360000) / 1000) + 60
+    assert saved["deadline"] - saved["created"] == 3 * (60 + (explicit_ms or 360000) / 1000) + 60 + 900
     advance(rt, key, saved["id"], "acquiring")
     clock = [saved["created"] + queue_delay]
     monkeypatch.setattr(rt.learning, "now", lambda: clock[0])

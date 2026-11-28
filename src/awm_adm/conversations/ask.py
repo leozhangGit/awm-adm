@@ -3,6 +3,7 @@
 import base64
 import threading
 
+from ..capacity.maintenance import limits as local_limits
 from ..contracts import Request
 from ..language.prompt import specification as interpret_spec
 from ..learning.diagnostics import capacity_diagnostic
@@ -150,9 +151,11 @@ class Ask:
             work["context"]["revision_id"],
             meta["vocabulary"],
             "language_ask_catalog" if work["preferences"].get("snapshot_history") else "language_catalog",
+            limits=local_limits(self.rt, work),
             catalog_utterance=work["text"] + " " + str(work["selected_context"]),
         )
-        work["vocabulary"] = meta["vocabulary"]
+        work["vocabulary"] = checked["catalog"]["vocabulary"]
+        work["catalog_selection"] = checked["catalog"].get("selection")
         work["catalog_digest"] = checked["catalog"]["digest"]
         # Only this conversation's explicitly linked successful results may be named.
         with self.store.db(key) as db:
@@ -164,9 +167,17 @@ class Ask:
         spec["context"]["pending_question"] = work["question"]
         spec["context"]["pending_intent"] = work.get("pending_intent")
         if work["preferences"].get("historical_lookup"):
+            projection = self.rt.sources.policy(key).get("projection")
+            from ..capacity.registries import identity, stage_owned
+
+            captured_projection = (
+                stage_owned(self.store, key, "sources", {"projection": projection})
+                if projection and identity(projection)[1] > 262144
+                else projection
+            )
             with self.store.lock:
                 self.s.grant_valid({"adm": key, "conversation_work_id": work["id"]})
-                work["fact_projection"] = self.rt.sources.policy(key).get("projection")
+                work["fact_projection"] = captured_projection
             from ..temporal_evidence.guidance import ASK as TEMPORAL_ASK
             from ..temporal_evidence.guidance import RECALL
 
@@ -174,7 +185,6 @@ class Ask:
             spec["prompt_version"] = "adm-ask-interpretation/temporal-4"
             from ..temporal_evidence.capacity import context_window
 
-            projection = work["fact_projection"]
             if projection:
                 projection, selection = context_window(
                     projection, work["text"] + " " + str(work["selected_context"])
@@ -228,10 +238,16 @@ class Ask:
             self.save(key, work)
 
     def interpreted(self, key, work, text):
+        from ..capacity.registries import PROFILE, resolve
+
+        projection = work.get("fact_projection")
+        if isinstance(projection, dict) and projection.get("profile") == PROFILE:
+            with self.store.db(key) as db:
+                projection = resolve(db, projection)["projection"]
         historical = (
             history.parse(
                 text,
-                work.get("fact_projection"),
+                projection,
                 work.get("accepted_fact_projections", ()),
                 temporal_context=work.get("temporal_context"),
             )
@@ -246,6 +262,8 @@ class Ask:
                 work["context"]["revision_id"],
                 work["vocabulary"],
                 "language_parse",
+                limits=local_limits(self.rt, work),
+                catalog_selection=work.get("catalog_selection"),
                 utterance=work["text"],
                 provider_text=text,
             )
@@ -302,6 +320,8 @@ class Ask:
                 work["context"]["revision_id"],
                 work["vocabulary"],
                 "language_parse",
+                limits=local_limits(self.rt, work),
+                catalog_selection=work.get("catalog_selection"),
                 utterance=value["proposed_command"],
             )
         )

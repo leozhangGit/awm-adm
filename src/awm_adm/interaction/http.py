@@ -130,3 +130,114 @@ def attach(router, auth, runtime):
         from .knowledge import search
 
         return search(runtime, adm, query=query, kind=kind, after=after, limit=limit, revision=revision)
+
+    @router.get("/adms/{adm}/artifacts")
+    def artifacts(
+        request: Request,
+        adm: str,
+        revision: str | None = Query(None, max_length=128),
+        role: str | None = Query(None, max_length=40),
+        cursor: str | None = Query(None, max_length=2048),
+        limit: int = Query(100, ge=1, le=100),
+    ):
+        auth.require(request, adm)
+        with runtime.store.artifact_view(adm, revision) as view:
+            return view.page(role=role, cursor=cursor, limit=limit)
+
+    @router.get("/adms/{adm}/registry")
+    def registry(
+        request: Request,
+        adm: str,
+        kind: Literal["sources", "language"],
+        collection: str = Query(max_length=100),
+        generation: int | None = Query(None, ge=0),
+        cursor: str | None = Query(None, max_length=2048),
+        limit: int = Query(100, ge=1, le=100),
+    ):
+        from ..capacity.registries import capture, page, resolve
+        from ..runtime.protocol import RuntimeFault, loads
+
+        auth.require(request, adm)
+        runtime.store.info(adm)
+        table = {"sources": "source_profiles", "language": "language_profiles"}[kind]
+        with runtime.store.db(adm) as db, runtime.store.transaction(db):
+            row = db.execute(
+                f"SELECT generation,data FROM {table} WHERE (? IS NULL OR generation=?) ORDER BY generation DESC LIMIT 1",
+                (generation, generation),
+            ).fetchone()
+            if row is None:
+                raise RuntimeFault("not_found", "Unknown registry generation")
+            if not db.execute(
+                "SELECT 1 FROM registry_versions WHERE kind=? AND generation=?", (kind, row[0])
+            ).fetchone():
+                # Supported legacy/current empty headers receive an exact index,
+                # without modifying their original historical bytes.
+                capture(db, kind, row[0], resolve(db, loads(row[1])))
+            return {
+                "adm_id": adm,
+                "kind": kind,
+                **page(db, kind, row[0], collection, cursor, limit, owner=adm),
+            }
+
+    @router.get("/adms/{adm}/artifacts/{artifact}")
+    def artifact(
+        request: Request, adm: str, artifact: str, revision: str | None = Query(None, max_length=128)
+    ):
+        from fastapi.responses import StreamingResponse
+
+        from ..engine.candidates import hash_id
+        from ..engine.errors import ADMError
+        from ..runtime.protocol import RuntimeFault
+
+        auth.require(request, adm)
+        try:
+            hash_id(artifact)
+        except (ValueError, ADMError):
+            raise RuntimeFault("invalid_input", "Invalid artifact digest") from None
+        with runtime.store.artifact_view(adm, revision) as view:
+            row = view.db.execute(
+                "SELECT bytes FROM model_inventories WHERE manifest=? AND digest=?", (view.manifest, artifact)
+            ).fetchone()
+            if row is None:
+                raise RuntimeFault("not_found", "Artifact is outside the selected revision")
+            pinned = view.revision
+            length = row[0]
+            with view.repo.open_blob(artifact):
+                pass
+
+        return StreamingResponse(
+            runtime.store.artifact_chunks(adm, pinned, artifact),
+            media_type="application/json",
+            headers={"Content-Length": str(length), "ETag": '"' + artifact + '"', "X-ADM-Revision": pinned},
+        )
+
+    @router.get("/adms/{adm}/registry/{entry}")
+    def registry_entry(
+        request: Request,
+        adm: str,
+        entry: str,
+        kind: Literal["sources", "language"],
+        generation: int = Query(ge=0),
+    ):
+        from fastapi.responses import Response
+
+        from ..engine.artifacts import digest
+        from ..runtime.protocol import RuntimeFault
+
+        auth.require(request, adm)
+        runtime.store.info(adm)
+        with runtime.store.db(adm) as db:
+            row = db.execute(
+                "SELECT v.body FROM registry_versions r JOIN registry_members m ON m.document=r.digest JOIN registry_values v ON v.digest=m.digest WHERE r.kind=? AND r.generation=? AND m.digest=? LIMIT 1",
+                (kind, generation, entry),
+            ).fetchone()
+            if row is None:
+                raise RuntimeFault("not_found", "Entry is outside the selected registry generation")
+            raw = bytes(row[0])
+            if digest(raw) != entry:
+                raise RuntimeFault("corrupt_store", "Registry entry failed its digest")
+        return Response(
+            raw,
+            media_type="application/json",
+            headers={"ETag": '"' + entry + '"', "X-ADM-Generation": str(generation)},
+        )

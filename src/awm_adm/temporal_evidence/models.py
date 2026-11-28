@@ -50,9 +50,9 @@ class Series(Predicate):
 class Catalog(ClosedModel):
     profile: Literal["awm-adm-temporal-catalog/1"] = CATALOG
     namespace: Module
-    entities: list[Identifier] = Field(min_length=1, max_length=128)
+    entities: list[Identifier] = Field(min_length=1, max_length=65_536)
     predicates: list[Series] = Field(min_length=1, max_length=65_536)
-    cells: list[Scope] = Field(min_length=1, max_length=256)
+    cells: list[Scope] = Field(min_length=1, max_length=65_536)
 
     @model_validator(mode="after")
     def finite(self) -> Self:
@@ -72,6 +72,8 @@ class CatalogBatch(Catalog):
     """One proposed mapping; accumulated catalogs are sparse identity registries."""
 
     predicates: list[Series] = Field(min_length=1, max_length=32)
+    entities: list[Identifier] = Field(min_length=1, max_length=128)
+    cells: list[Scope] = Field(min_length=1, max_length=256)
 
     @model_validator(mode="after")
     def bounded_batch(self) -> Self:

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api.ts";
 import { Badge, Notice } from "./components.tsx";
 import type { Adm, Model } from "./types.ts";
+import { ModelCapacity } from "./ModelCapacity.tsx";
 
 type Entry = {
   id: string;
@@ -135,6 +136,7 @@ export function Knowledge({ adm, model }: { adm: Adm; model: Model }) {
         These are the model’s current accepted declarations and supporting
         evidence. A recorded source does not establish external truth.
       </p>
+      <ModelCapacity id={adm.id} revision={model.revision_id} />
     </section>
   );
 }

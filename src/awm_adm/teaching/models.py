@@ -5,7 +5,7 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 
 from ..contracts import ClosedModel, Identifier
-from ..language.models import Vocabulary
+from ..language.models import VocabularyBatch
 from ..sources.models import Projection, SourcePermission
 from ..temporal_evidence.models import CatalogBatch
 
@@ -52,7 +52,7 @@ class Plan(ClosedModel):
     kind: Literal["capability", "facts", "correction", "mixed"]
     summary: str = Field(min_length=1, max_length=2000)
     children: list[Child] = Field(min_length=1, max_length=4)
-    vocabulary: Vocabulary = Field(default_factory=Vocabulary)
+    vocabulary: VocabularyBatch = Field(default_factory=VocabularyBatch)
     requirements: dict | None = None
 
     @model_validator(mode="after")

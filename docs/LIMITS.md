@@ -2,7 +2,7 @@
 
 Ordinary use requires no monetary allowance, spending form or financial expiry. Finite execution bounds prevent unbounded provider loops and protect local serving capacity. Console, plugin and API requests share the same policy.
 
-The console’s [Settings page](SETTINGS.md) edits the three shared call limits and the accumulated predicate cap. Saved installation values override startup configuration without a restart; new work captures those values.
+The console’s [Settings page](SETTINGS.md) edits the shared call policy and model/storage capacity policy. Saved installation values override startup configuration without a restart; new work captures those values.
 
 ## Shared provider-call policy
 
@@ -42,7 +42,7 @@ For a finite operation permitting N calls, default input/output envelopes are N 
 | Six-call source batch | 6 | 1,536,000 | 196,608 | 43 minutes |
 | Twenty-call finite batch | 20 | 5,120,000 | 655,360 | 141 minutes |
 
-Teach captures a finite root envelope before preparation and narrows it to the checked plan: one preparation, up to four children, then one completion explanation. Acquisition children permit two calls; source children six. Four acquisition children give ten calls and a 71-minute ceiling. The largest source-heavy plan permits 26 calls, 6,656,000 input units, 851,968 output tokens and 183 minutes. These are worst-case bounds, not typical waiting times or promises of learning success. Work finishes as soon as it completes or cannot continue.
+Teach captures a finite root envelope before preparation and narrows it to the checked plan: one preparation, up to four children, then one completion explanation. Acquisition children permit two calls; source children six. Four acquisition children give ten calls and a 71-minute ceiling. The largest source-heavy plan permits 26 calls, 6,656,000 input units, 851,968 output tokens and 183 minutes. These provider aggregation figures exclude the shared local maintenance envelope: new maintenance-enabled orchestration adds at most 900 seconds once per operation, shared by its local phases. Explicit smaller total bounds remain effective. These are worst-case bounds, not typical waiting times or promises of learning success. Work finishes as soon as it completes or cannot continue.
 
 A dispatch is counted once against each applicable parent and once in global usage. Known usage settles the global reservation, including failed known calls. Unknown dispatched calls retain reservations. Smaller explicit aggregate budgets stay effective. A new call is refused if its parent cannot fit the captured execution and delivery time; it is not squeezed into the parent's final seconds.
 
@@ -68,7 +68,7 @@ Safe capacity diagnostics report scope, required/available values and provider_c
 | Selected context | Six prior owner turns / 16 KiB, same model and channel |
 | Attachments | UTF-8 Markdown/text/JSON/JSONL; 256 KiB original bytes each; finite selected scope |
 | Provider transport response | 2 MiB; semantic schema/content bounds still apply |
-| Local request | One million work units / ten seconds by default; managed phases use up to five seconds where specified |
+| Local request | One million work units / ten seconds by default; model maintenance shares a separate durable 100-million-work / 900-second envelope |
 | Serving/background | Separate bounded process capacity and fair scheduling |
 | Intake | Finite backlog, item/call/token/work reservations, throttling and explicit stop/finish |
 | Storage | Finite records and bytes; refuse new work instead of discarding accepted evidence |
@@ -79,10 +79,12 @@ Configuration uses awm-adm-config/3. Convert an older file offline with `.venv/b
 
 ## Temporal evidence
 
-The accumulated temporal catalog has a configurable growth cap, default and hard ceiling 65,536, for unique predicates, 128 entities and 256 normalized scopes. It is a sparse registry, not a Cartesian set of asserted facts. A single proposed Teach mapping remains bounded to 32 predicates and 4,096 possible addresses. These working-set limits do not constrain the accumulated predicate count. Capacity failures expose existing/proposed/shared/required counts without echoing the submitted content.
+The accumulated temporal catalog has a configurable growth cap, default and hard ceiling 65,536, for unique predicates. Entities and normalized scopes have independent accumulated capacity settings; structural ceilings are 65,536 each and the installed verified profile determines available settings. It is a sparse registry, not a Cartesian set of asserted facts. A single proposed Teach mapping remains bounded to 32 predicates and 4,096 possible addresses. These working-set limits do not constrain the accumulated predicate count. Capacity failures expose existing/proposed/shared/required counts without echoing the submitted content.
 
 Preparation and Ask expose at most 256 policy predicate descriptors with explicit completeness metadata; Ask retains up to 32 relevant snapshot metadata profiles within 32 KiB, explicitly marking partial coverage; lexical selection is a retrieval hint, not exhaustive semantic matching. Teach supplies its selected predicates to extraction. Direct extraction and feeds accept optional `catalog_predicates` (1–256 distinct known symbols). Larger external extraction without a selection stops before dispatch; it never silently drops source coverage. New temporal bindings retain only the descriptor/entity/scope needed for that fact, preserving exact identities and old artifacts.
 
-An extraction has at most 100 claims and a collection page at most 100 items. Exact replacement can retain at most 32 dependent definitions. Existing source, fact, byte, snapshot, language-catalog, work/time and task limits remain independent: 65,536 is a predicate-count ceiling, not a guarantee that any catalog of that size fits every configuration or that an entire large codebase can be analyzed in one call. Exhaustion remains explicit and inconclusive. Legacy projection profiles keep their existing bounds and serving paths.
+An extraction has at most 100 claims and a collection page at most 100 items. Exact replacement uses the full locally resolved dependent closure; the 32-entry authored-interface bound does not truncate preserved knowledge. Existing source, fact, byte, snapshot, language-catalog, work/time and task limits remain independent: 65,536 is a predicate-count ceiling, not a guarantee that any catalog of that size fits every configuration or that an entire large codebase can be analyzed in one call. Exhaustion remains explicit and inconclusive. Legacy projection profiles keep their existing bounds and serving paths.
 
 A checked reaffirmation child makes no acquisition call. Its root provider envelope counts preparation and completion plus any other learning/source children; local compute, retained receipt, snapshot and evidence-size limits still apply.
+
+See [Model capacity and storage](CAPACITY.md) for accumulated registries, revision deduplication, transfer bounds, queue/history separation and captured capacity diagnostics.

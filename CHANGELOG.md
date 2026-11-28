@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.0
+
+Scalable model capacity, exact retained knowledge and bounded access across the service, console and Codex plugin.
+
+- Installation Settings controls accumulated registries, declarations, reachable artifacts, snapshot sizes, active queues and retained storage. New work captures its policy; lower growth limits preserve existing knowledge and permit unchanged or shrinking active counts.
+- Verified capacities include 65,536 entries per primary registry, 65,536 active declarations, 524,288 reachable artifacts and a 2 GiB snapshot payload. Counts, bytes, storage and reasoning budgets apply independently.
+- Owned schema 20 stores immutable canonical artifacts once per model and references them from exact revisions. Supported migrations preserve accepted knowledge, evidence, identities and history through checked staging and transactional cutover.
+- Indexed symbol, dependency, registry and evidence access provides revision-bound pages. Provider context remains a small, explicitly scoped selection; local validation checks the complete affected model.
+- Complete receiver-owned dependency preservation supports large forward revisions without increasing provider-authored batch limits. Indexed temporal consistency retains the existing conflict semantics.
+- Streamed snapshot imports, exports and independent copies use durable transfers, bounded chunks and full local validation. Private compute handles avoid whole-archive RPC copies; maintenance phases share one durable work/time envelope.
+- Active work and retained history have separate capacity accounting. The plugin uses an indexed private SQLite journal with exact migration of bindings and retained operation identities.
+- Capacity utilization and transfer progress are available in the console. Read-only artifact streams permit worker-thread handoff without holding the shared write lock, while retaining deletion fences.
+- Failed staging releases its owned locks and reservations. Explicit startup capacity settings and saved overrides have consistent precedence; plugin capacity and stale-page refusals retain readable error categories.
+
+The public API remains `/api/v1`; existing core encodings and algebraic reasoning semantics are unchanged. The streamed snapshot container has its own profile. Shared provider-call and ordinary query/proof limits remain independent of accumulated capacity. Use a paired backup before upgrading; older binaries require their matching pre-upgrade backup rather than opening schema-20 stores.
+
 ## 0.4.0
 
 Local project integration, temporal evidence, shared execution settings and checked knowledge reuse.

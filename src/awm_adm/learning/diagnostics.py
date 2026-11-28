@@ -44,10 +44,11 @@ class InputCapacityExceeded(RuntimeFault):
 
 def capacity_diagnostic(error):
     # Only this locally constructed exception can supply these public fields.
+    from ..capacity.policy import CapacityViolation
     from ..temporal_evidence.capacity import CatalogCapacity
 
     return (
         error.diagnostic
-        if isinstance(error, (InputCapacityExceeded, LimitExceeded, CatalogCapacity))
+        if isinstance(error, (InputCapacityExceeded, LimitExceeded, CatalogCapacity, CapacityViolation))
         else None
     )

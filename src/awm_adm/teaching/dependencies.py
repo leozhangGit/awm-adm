@@ -1,7 +1,6 @@
 """Close a conversational correction over its accepted dependency graph."""
 
 from ..engine.admission import dependent_closure
-from ..engine.construction import SLOTS
 from ..engine.errors import InvalidIR
 
 
@@ -12,7 +11,7 @@ def preserve_dependents(model, plan, budget):
     is not importing proof status or asserting that it still passes validation.
     Overlapping correction groups must be expressed as one atomic child.
     """
-    accepted = model.document()["declarations"]
+    accepted = model.index
     owners = {s: i for i, c in enumerate(plan["children"]) for s in c["interfaces"]}
     retained = []
     for i, child in enumerate(plan["children"]):
@@ -23,16 +22,12 @@ def preserve_dependents(model, plan, budget):
         extra = sorted(affected - child["interfaces"].keys())
         if any(s in owners and owners[s] != i for s in extra):
             raise InvalidIR("Dependent corrections must be in the same atomic teaching child")
-        if len(child["interfaces"]) + len(extra) > 32:
-            raise InvalidIR("Correction and dependent declarations exceed the 32-declaration bound")
         pinned = {}
         for symbol in extra:
-            declaration = accepted[symbol]
+            declaration = model.declaration(symbol)
             if declaration["kind"] == "presentation":
                 raise InvalidIR("Dependent presentation reconstruction requires explicit local design")
-            slots = SLOTS[declaration["kind"]]
-            child["interfaces"][symbol] = {k: v for k, v in declaration.items() if k not in slots}
-            pinned[symbol] = model.index[symbol]
+            pinned[symbol] = accepted[symbol]
             owners[symbol] = i
         retained.append(pinned)
     return retained

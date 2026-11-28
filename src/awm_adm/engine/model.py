@@ -115,6 +115,25 @@ class Model:
     def document(self):
         return thaw(self._document)
 
+    def declaration(self, symbol):
+        """Copy one checked declaration without copying the entire theory."""
+        self._require_symbol(symbol)
+        return thaw(self._document["declarations"][symbol])
+
+    def declaration_digest(self, symbol):
+        self._require_symbol(symbol)
+        return self._index[symbol]
+
+    def declaration_items(self):
+        """Ordered bounded leaves; no mutable internal syntax is exposed."""
+        for symbol in sorted(self._index):
+            yield symbol, self.declaration(symbol)
+
+    @property
+    def declarations_view(self):
+        """Read-only syntax; nested mappings/tuples were frozen during admission."""
+        return self._document["declarations"]
+
     def artifacts(self):
         """Return immutable bytes for the root and its complete declaration closure."""
         return {key: self._store.get(key) for key in {self.version, *self._index.values()}}
@@ -294,7 +313,9 @@ def admit(source, *, budget=None, store: ArtifactStore | None = None):
     store = store if store is not None else MemoryStore()
     current = None
     try:
-        document = read_json(source)
+        from .structural import model_document
+
+        document = model_document(source, budget)
         shape(document, ("profile", "declarations"))
         if document["profile"] != PROFILE:
             raise UnsupportedFeature("Unsupported execution profile", profile=document["profile"])

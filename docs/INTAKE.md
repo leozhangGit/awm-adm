@@ -29,7 +29,7 @@ Producers send `AppendInput` to `POST .../intake/{task}/push`: a durable idempot
 | Dimension | Bound |
 | --- | --- |
 | Original | 256 KiB UTF-8; supported `.md`, `.txt`, `.json`, `.jsonl`; no NUL or path-bearing filename |
-| Retained uploads | 100 originals / 8 MiB encoded records / 1,000 submission identities per model |
+| Retained uploads | Preserved originals and submission identities within retained-storage capacity; no lifetime 100/1,000-record ceiling |
 | Push | At most four items; ordinary HTTP and batch bounds apply |
 | Pending managed intake | 100 distinct originals / 8 MiB per model, including paused queues |
 | Producer rate | 60 items per minute per credential and model |
@@ -46,6 +46,6 @@ Source receipt order, event time and candidate arrival order are different. Stor
 
 Task-owned source-policy/support commits advance that parent's bindings atomically. Other changes fence it rather than silently adopting new meaning. Resolution records bind the replacement revision and claims without rewriting historical notices. Evidence retained in snapshots is rechecked on import.
 
-Owned schema 19 preserves source/intake stores, direct exchange metadata and immutable historical actor references. Recovery preserves originals, cursors, known outcomes, accepted facts and unresolved dispatch records. Paired restore disables the connection, pauses feeds and revokes credentials. See [Sources](SOURCES.md), [Feeds](FEEDS.md), [Teaching execution](TEACHING_EXECUTION.md) and [Operations](OPERATIONS.md).
+Owned schema 20 preserves source/intake stores, direct exchange metadata and immutable historical actor references. Recovery preserves originals, cursors, known outcomes, accepted facts and unresolved dispatch records. Paired restore disables the connection, pauses feeds and revokes credentials. See [Sources](SOURCES.md), [Feeds](FEEDS.md), [Teaching execution](TEACHING_EXECUTION.md) and [Operations](OPERATIONS.md).
 
 One-shot clarification continuations use the [selected-material packet](SOURCES.md#clarification-packets) for their source child. The packet contains the explicitly selected originals and the child's linked textual replies, within existing byte/input limits. One extraction can therefore interpret their combined meaning. Ordinary single-message tasks and standing queues keep their per-item behavior. Failures retain [structured source diagnostics](PROVIDER_FAILURES.md#source-completion-diagnostics).

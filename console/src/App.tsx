@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, download, watch } from "./api.ts";
+import {
+  cloneTransfer,
+  downloadTransfer,
+  exportTransfer,
+  importTransfer,
+} from "./snapshots.ts";
 import type { Adm, Json, Limits, Model, Operation, System } from "./types.ts";
 import { short } from "./types.ts";
 import { Badge, CopyButton, Notice } from "./components.tsx";
@@ -370,19 +376,25 @@ export default function App() {
     setMessage("");
     return value;
   }
-  async function create(name: string, mode: string, snapshot?: Json) {
+  async function create(name: string, mode: string, snapshot?: Json | File) {
     setBusy(true);
     setError("");
     try {
-      const result = await operation("/adms", {
-        name,
-        mode,
-        ...(snapshot ? { snapshot } : {}),
-      });
+      const imported =
+        snapshot instanceof File
+          ? await importTransfer(snapshot, name, mode, setMessage)
+          : null;
+      const result = imported
+        ? null
+        : await operation("/adms", {
+            name,
+            mode,
+            ...(snapshot ? { snapshot } : {}),
+          });
       setCreating(false);
       go({
         view: "adms",
-        adm: result.result!.adm_id!,
+        adm: imported?.id || result!.result!.adm_id!,
         tab: "ask",
         request: "",
         conversation: "",
@@ -394,10 +406,6 @@ export default function App() {
     } finally {
       setBusy(false);
     }
-  }
-  async function exportOf(adm: Adm) {
-    const result = await operation(`/adms/${adm.id}/snapshot-exports`, {});
-    return result.result!.snapshot!;
   }
   const chosen = adms.find((a) => a.id === route.adm);
   const operationPages = Math.max(
@@ -717,20 +725,25 @@ export default function App() {
                   run={(f) => void run(f)}
                   exportSnapshot={() =>
                     void run(async () =>
-                      download(
-                        `adm-${short(chosen.id)}.snapshot.json`,
-                        await exportOf(chosen),
+                      downloadTransfer(
+                        await exportTransfer(chosen, setMessage),
                       ),
                     )
                   }
                   clone={() =>
                     void run(async () => {
-                      const snapshot = await exportOf(chosen);
-                      await create(
+                      const copied = await cloneTransfer(
+                        chosen,
                         `[Sandbox] ${chosen.name.replace(/^\[Sandbox\] /, "").slice(0, 100)}`,
-                        chosen.mode,
-                        snapshot,
+                        setMessage,
                       );
+                      go({
+                        view: "adms",
+                        adm: copied.id,
+                        tab: "ask",
+                        request: "",
+                        conversation: "",
+                      });
                     })
                   }
                 />

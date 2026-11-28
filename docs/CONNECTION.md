@@ -22,7 +22,7 @@ New calls use their dispatch authorization timestamp. Retained calls without tha
 
 ## Existing installations
 
-Current schema 19 preserves connection versions, encrypted credentials and historical accounting. An upgrade from schema 16, 17 or 18 retains the saved connection state without testing it. Upgrades from older multi-connection stores initialize the single connection disabled: one existing configuration is retained automatically; multiple legacy configurations require choosing one before activation. Historical versions remain for provenance. The retired global enable, separate connection test, price and spending mutation endpoints cannot bypass this state machine.
+Current schema 20 preserves connection versions, encrypted credentials and historical accounting. An upgrade from schemas 16–19 retains the saved connection state without testing it. Upgrades from older multi-connection stores initialize the single connection disabled: one existing configuration is retained automatically; multiple legacy configurations require choosing one before activation. Historical versions remain for provenance. The retired global enable, separate connection test, price and spending mutation endpoints cannot bypass this state machine.
 
 A pending Enable retains its captured test limits. If an older operation lacks those fields, recovery can reattach the exact test grant already reserved under its identity. Without either captured limits or that existing grant, activation stops with `stale_context` and leaves the saved connection disabled. It does not adopt today's limits or send a test; a deliberate new Enable submission is required. Replaying the old submission only reads its retained outcome.
 

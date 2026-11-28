@@ -1,6 +1,6 @@
 # Install and run with Docker
 
-The supported target is **Linux ARM64**, including Linux containers on Apple Silicon Docker Desktop. AMD64, Windows-native containers, public internet hosting and shared multi-user installations are not verified for 0.4.0.
+The supported target is **Linux ARM64**, including Linux containers on Apple Silicon Docker Desktop. AMD64, Windows-native containers, public internet hosting and shared multi-user installations are not verified for 0.5.0.
 
 ## Requirements
 
@@ -62,7 +62,7 @@ System timezone: Docker setup captures the host default automatically; native ex
 
 | Symptom | Check |
 | --- | --- |
-| Build fails for the architecture | 0.4.0 verifies Linux ARM64; use an ARM64 Docker environment. |
+| Build fails for the architecture | 0.5.0 verifies Linux ARM64; use an ARM64 Docker environment. |
 | Build/start reports no space | Check both host and Docker VM free space. Remove only identified disposable build artifacts; preserve volumes and recovery keys. |
 | Port 9527 is occupied | Stop the conflicting service or configure an isolated project/port consistently. |
 | Remote calls unavailable | Check the single connection state and its reported failure, plus gateway health. |

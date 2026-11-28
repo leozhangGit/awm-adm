@@ -37,3 +37,47 @@ test("invalid or out-of-range edits cannot become a save request", () => {
   );
   assert.deepEqual(original, settingsDraft(defaults));
 });
+
+test("capacity edits preserve exact byte settings and enforce hierarchy", () => {
+  const capacity = {
+    profile: "adm-capacity-policy/1",
+    predicates: 65536,
+    entities: 128,
+    scopes: 256,
+    declarations: 65536,
+    facts: 4096,
+    language_entries: 128,
+    source_identities: 100,
+    artifacts: 4096,
+    snapshot_payload_bytes: 32000000,
+    snapshot_archive_bytes: 34000000,
+    model_storage_bytes: 536870912,
+    installation_storage_bytes: 5368709120,
+    active_work_items: 1000,
+    active_work_bytes: 67108864,
+  };
+  const original = settingsDraft({ ...defaults, capacity });
+  assert.deepEqual(settingsValues(original).capacity, capacity);
+  assert.equal(
+    settingsValues({ ...original, predicates: "512" }).capacity?.predicates,
+    512,
+  );
+  assert.throws(() =>
+    settingsValues({
+      ...original,
+      capacity: { ...original.capacity!, facts: "65537" },
+    }),
+  );
+  assert.throws(() =>
+    settingsValues({
+      ...original,
+      capacity: { ...original.capacity!, model_storage_bytes: "9000000000" },
+    }),
+  );
+  assert.throws(() =>
+    settingsValues(original, {
+      entities: { minimum: 1, maximum: 100, unit: "items" },
+    }),
+  );
+  assert.deepEqual(settingsDraft({ ...defaults, capacity }), original);
+});

@@ -40,10 +40,6 @@ def set_mode(c, root, mode, operation, user_requested=False):
                 "operation_id": key,
                 "requested_mode": mode,
             }
-        if len(operations) >= 1024:
-            raise Problem(
-                "state_full", "Archive the private completed mode journal before adding more changes."
-            )
         intent = {
             "mode": mode,
             "binding": dict(state["binding"]),

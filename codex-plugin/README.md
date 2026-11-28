@@ -1,12 +1,14 @@
 # AWM-ADM for Codex
 
-Maintain checked project knowledge through the local AWM-ADM service. Say **“Use AWM-ADM for this project”**, then work normally: Codex can teach adopted rules and decisions, recall accepted knowledge and check supported consequences. This plugin ships with AWM-ADM 0.4.0 and uses the same release version.
+Maintain checked project knowledge through the local AWM-ADM service. Say **“Use AWM-ADM for this project”**, then work normally: Codex can teach adopted rules and decisions, recall accepted knowledge and check supported consequences. This plugin ships with AWM-ADM 0.5.0 and uses the same release version.
 
 The console and API run at `http://127.0.0.1:9527/` without login or a service API key. Enable the provider once in the service's Connections page for Ask/Teach. Provider credentials stay in the service. There is no plugin spending/session setup.
 
 Ask can recall relevant accepted evidence without a storage-time window, retaining units, subject scope and attribution. Teach guidance keeps subject knowledge separate from source-inspection metadata. A saved calculation is prior work; it is not a new model derivation. No additional native tool or setup is needed; the service provides the read path.
 
 Work results preserve service `failure_code` and bounded `failure_diagnostics`. An `input_capacity_exceeded` child diagnostic reports the required and available conservative input reservations and whether that specific call was sent. Explain it as a request-capacity stop, not a knowledge conflict or proof that the requested rule cannot be modeled. Retained work reads never retry teaching; a new attempt is a separate user-directed submission.
+
+Capacity refusals, oversized whole-model responses and stale page cursors retain their service error categories with fixed readable explanations. They do not mean that the model is empty or inconsistent, and the connector does not retry them automatically or expose raw server exception text.
 
 ## Install
 
@@ -62,7 +64,7 @@ Private bindings and work journals live under `~/.local/share/awm-adm-codex/`, o
 
 If model creation fails, status reports that failure and retains its original operation. After fixing the cause, say “Try creating this project's model again.” Codex uses `adm_project(retry_creation=...)` with the failed operation's reference only when the service confirms that no model was allocated. The old receipt is preserved, and repeated recovery of that retry creates at most one new model. Pending or uncertain work is reconciled under its existing identity; no retry loop runs in the background.
 
-The journal holds up to 1,024 message intents and 8 MiB per project. On a capacity/corruption error, preserve it and resolve pending work before archiving completed records. Never discard uncertain intents to force a retry. Service history remains in the console/API. Uninstalling the plugin leaves models and these journals intact.
+The private SQLite journal has a 1 GiB storage bound per project, indexed history and bounded recent reads. Existing JSON journals migrate with exact bindings and operation identities preserved; completed history no longer fills a 1,024-intent limit. On a capacity/corruption error, preserve the journal and resolve pending work before deliberate cleanup. Never discard uncertain intents to force a retry. Service history remains in the console/API. Uninstalling the plugin leaves models and these journals intact.
 
 Only loopback HTTP is accepted; redirects, off-host resolution, proxy environment settings and cookies are not used. The default is fixed at port 9527. An intentional alternate loopback deployment must set `AWM_ADM_URL` for the plugin process and coordinate the service configuration. There is no fallback to port 8080. The plugin does not expose generic HTTP, provider configuration, deletion, snapshots, requirements or raw candidate admission. Local service access itself is trusted; tool scope is not a credential security boundary.
 

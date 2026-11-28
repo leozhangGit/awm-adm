@@ -24,7 +24,6 @@ from .parser import blocked
 from .prompt import specification
 
 PENDING = {"queued", "checking", "awaiting_provider"}
-MAX_CONVERSATIONS = 100
 MAX_TURNS = 100
 MAX_CONTEXT_BYTES = 16384
 TERMINAL_HEADROOM = 1024
@@ -35,7 +34,7 @@ class LanguageService:
         self.runtime, self.store, self.learning = runtime, runtime.store, runtime.learning
         from ..runtime.supervisor import Supervisor
 
-        self.supervisor = Supervisor(runtime.config.runtime.conversation_check_processes)
+        self.supervisor = Supervisor(runtime.config.runtime.conversation_check_processes, store=self.store)
         self.stop = threading.Event()
         self.wake = threading.Event()
         self.thread = None
@@ -60,31 +59,61 @@ class LanguageService:
             self.thread.join(timeout=self.runtime.config.request.max_duration_ms / 1000 + 4)
 
     def vocabulary(self, key):
+        from ..capacity.registries import resolve
+
         self.store.info(key)
-        with self.store.db(key) as db:
+        with self.store.read_db(key) as db:
             row = db.execute("SELECT * FROM language_profiles ORDER BY generation DESC LIMIT 1").fetchone()
+            vocabulary = resolve(db, loads(row["data"]))
         return {
             "generation": row["generation"],
-            "vocabulary": Vocabulary.model_validate(loads(row["data"])).model_dump(),
+            "vocabulary": Vocabulary.model_validate(vocabulary).model_dump(),
         }
 
-    def _compute(self, key, revision, vocabulary, operation, **extra):
-        pinned = self.store.revision(key, revision)
+    def generation(self, key):
         with self.store.db(key) as db:
+            return db.execute("SELECT max(generation) FROM language_profiles").fetchone()[0]
+
+    def _compute(self, key, revision, vocabulary, operation, *, owner=None, **extra):
+        from ..capacity.maintenance import capture, limits
+        from ..capacity.registries import resolve
+        from ..runtime.handles import registry_handle
+
+        pinned = self.store.revision(key, revision, handle=True)
+        with self.store.read_db(key) as db:
+            vocabulary = resolve(db, vocabulary)
             results = [
                 r[0]
                 for r in db.execute(
                     "SELECT result_id FROM requests WHERE status='succeeded' ORDER BY seq DESC LIMIT 100"
                 )
             ]
+        call_limits = extra.pop("limits", None)
+        if call_limits is None:
+            call_limits = limits(
+                self.runtime,
+                owner
+                if owner is not None
+                else {
+                    "local_maintenance": capture(
+                        str(uuid4()), key, pinned["context"], self.runtime.settings.values.capacity
+                    )
+                },
+            )
         return self.supervisor.run(
             {
                 "operation": operation,
                 "snapshot": pinned["snapshot"],
                 "context": pinned["context"],
-                "vocabulary": vocabulary,
+                "vocabulary": registry_handle(
+                    self.store,
+                    key,
+                    "language",
+                    vocabulary,
+                    maintenance=getattr(call_limits, "maintenance", None),
+                ),
                 "result_ids": results,
-                "limits": self.runtime.limits(),
+                "limits": call_limits,
                 **extra,
             },
             cancel=self.stop,
@@ -100,7 +129,8 @@ class LanguageService:
             "generation": meta["generation"],
             "context": context_binding(info),
             "limits": {
-                "conversations": MAX_CONVERSATIONS,
+                "conversations": None,
+                "retention": "installation_storage",
                 "turns_per_conversation": MAX_TURNS,
                 "context_turns": 6,
                 "context_bytes": MAX_CONTEXT_BYTES,
@@ -108,26 +138,34 @@ class LanguageService:
         }
 
     def set_vocabulary(self, key, body):
+        from ..capacity.maintenance import capture
+        from ..capacity.registries import install_ref, stage_owned
+
         body = VocabularyInput.model_validate(body).model_dump()
-        self._compute(key, body["expected_revision"], body["vocabulary"], "language_vocabulary")
+        policy = self.runtime.settings.values.capacity
+        context = self.store.revision(key, body["expected_revision"], include_snapshot=False)["context"]
+        maintenance = capture(str(uuid4()), key, context, policy)
+        self._compute(
+            key,
+            body["expected_revision"],
+            body["vocabulary"],
+            "language_vocabulary",
+            owner={"local_maintenance": maintenance},
+        )
+        reference = stage_owned(
+            self.store, key, "language", body["vocabulary"], policy=policy, maintenance=maintenance
+        )
         with self.store.db(key) as db, self.store.transaction(db):
             self._current(key, body["expected_revision"], body["expected_generation"])
             generation = body["expected_generation"] + 1
-            if generation > self.store.limits.queue_items_per_adm:
-                fault("quota_exceeded", "Vocabulary history allowance exhausted")
-            self.store.capacity(len(dumps(body["vocabulary"])) + 4096)
-            db.execute("INSERT INTO language_profiles VALUES(?,?)", (generation, dumps(body["vocabulary"])))
+            install_ref(self.store, db, "language", generation, reference, policy=policy)
             self.store.emit(db, key, "language.vocabulary_changed", key, data={"generation": generation})
         self.wake.set()
         return self.vocabulary(key)
 
     def _current(self, key, revision, generation):
         info = self.store.info(key)
-        if (
-            info["archived"]
-            or info["revision_id"] != revision
-            or self.vocabulary(key)["generation"] != generation
-        ):
+        if info["archived"] or info["revision_id"] != revision or self.generation(key) != generation:
             fault("stale_context", "Model or language vocabulary changed")
         return info
 
@@ -152,8 +190,6 @@ class LanguageService:
                 return {"id": old["id"], "title": old["title"]}
             if self.store.info(key)["archived"]:
                 fault("conflict", "Archived model")
-            if db.execute("SELECT count(*) FROM conversations").fetchone()[0] >= MAX_CONVERSATIONS:
-                fault("quota_exceeded", "Conversation allowance exhausted")
             uid = str(uuid4())
             self.store.capacity(4096)
             db.execute(
@@ -203,24 +239,9 @@ class LanguageService:
         )
         if counts >= MAX_TURNS:
             fault("quota_exceeded", "Conversation turn allowance exhausted; start a new conversation")
-        count, size = db.execute(
-            "SELECT count(*),COALESCE(sum(length(data)),0) FROM interpretations"
-        ).fetchone()
-        extra_count, extra_size = db.execute(
-            "SELECT count(*),COALESCE(sum(length(data)),0) FROM teaching_drafts"
-        ).fetchone()
-        reserved = (
-            TERMINAL_HEADROOM
-            * db.execute(
-                "SELECT count(*) FROM interpretations WHERE status NOT IN ('failed','cancelled')"
-            ).fetchone()[0]
-        )
-        if (
-            count + extra_count >= self.store.limits.queue_items_per_adm
-            or size + extra_size + reserved + addition + TERMINAL_HEADROOM
-            > self.store.limits.queue_bytes_per_adm
-        ):
-            fault("quota_exceeded", "Retained language allowance exhausted")
+        from ..capacity.queues import check
+
+        check(self.store, db, addition + TERMINAL_HEADROOM)
         self.store.capacity(addition + 4096)
 
     def get(self, key, uid):
@@ -238,7 +259,7 @@ class LanguageService:
         item["provider_failure"] = self.learning.provider_failure(item.get("grant_id"))
         item["stale"] = (
             self.store.info(key)["revision_id"] != item["revision_id"]
-            or self.vocabulary(key)["generation"] != item["language_generation"]
+            or self.generation(key) != item["language_generation"]
         )
         if executed:
             item["request"] = self.store.request(key, executed[0])
@@ -251,19 +272,6 @@ class LanguageService:
         if len(raw) + headroom > 1_048_576:
             fault("quota_exceeded", "Interpretation exceeds retained byte allowance")
         self.store.capacity(len(raw) + 4096)
-        size = db.execute(
-            "SELECT COALESCE(sum(length(data)),0) FROM interpretations WHERE id<>?", (item["id"],)
-        ).fetchone()[0]
-        size += db.execute("SELECT COALESCE(sum(length(data)),0) FROM teaching_drafts").fetchone()[0]
-        reserved = (
-            TERMINAL_HEADROOM
-            * db.execute(
-                "SELECT count(*) FROM interpretations WHERE id<>? AND status NOT IN ('failed','cancelled')",
-                (item["id"],),
-            ).fetchone()[0]
-        )
-        if size + reserved + len(raw) + headroom > self.store.limits.queue_bytes_per_adm:
-            fault("quota_exceeded", "Retained language byte allowance exhausted")
         db.execute("UPDATE interpretations SET status=?,data=? WHERE id=?", (item["status"], raw, item["id"]))
         self.store.emit(db, key, "interpretation.changed", item["id"], data={"status": item["status"]})
 
@@ -285,8 +293,22 @@ class LanguageService:
                 return saved
             body["call_limits"] = resolve_call(self.runtime.settings.call, body["call_limits"])
             identity = fingerprint({"body": body, "parent": parent, "revalidation": revalidation})
-            meta = self.vocabulary(key)
-            info = self._current(key, body["expected_revision"], meta["generation"])
+            generation = self.generation(key)
+            reference = db.execute(
+                "SELECT digest FROM registry_versions WHERE kind='language' AND generation=?", (generation,)
+            ).fetchone()
+            from ..capacity.registries import PROFILE
+
+            metadata = (
+                {"profile": PROFILE, "kind": "language", "digest": reference[0]}
+                if reference
+                else loads(
+                    db.execute(
+                        "SELECT data FROM language_profiles WHERE generation=?", (generation,)
+                    ).fetchone()[0]
+                )
+            )
+            info = self._current(key, body["expected_revision"], generation)
             if parent:
                 previous = self.get(key, parent)
                 if previous["body"]["conversation_id"] != body["conversation_id"]:
@@ -306,6 +328,9 @@ class LanguageService:
                 config = {k: c[k] for k in ("provider", "model", "configuration_digest")}
                 config["connection_id"] = c["id"]
             uid = str(uuid4())
+            from ..capacity.maintenance import capture
+            from ..capacity.policy import MAINTENANCE_SECONDS
+
             item = {
                 "id": uid,
                 "llm_policy": POLICY,
@@ -313,8 +338,9 @@ class LanguageService:
                 "status": "queued",
                 "created": self.learning.now(),
                 "revision_id": info["revision_id"],
-                "language_generation": meta["generation"],
-                "vocabulary": meta["vocabulary"],
+                "language_generation": generation,
+                "vocabulary": metadata,
+                "local_maintenance": capture(uid, key, info, self.runtime.settings.values.capacity),
                 "context": context_binding(info),
                 "parent_id": parent,
                 "revalidation": revalidation,
@@ -327,7 +353,9 @@ class LanguageService:
                 "choices": [],
                 "error": None,
                 "generation": self.store.generation,
-                "deadline": self.learning.now() + aggregate(body["call_limits"], 1)["max_duration_ms"] / 1000,
+                "deadline": self.learning.now()
+                + aggregate(body["call_limits"], 1)["max_duration_ms"] / 1000
+                + MAINTENANCE_SECONDS,
             }
             self._room(db, body["conversation_id"], len(dumps(item)))
             db.execute(
@@ -469,7 +497,7 @@ class LanguageService:
                 if old["digest"] != identity:
                     fault("conflict", "Teaching idempotency mismatch")
                 return loads(old["data"])
-            self._current(key, body["expected_revision"], self.vocabulary(key)["generation"])
+            self._current(key, body["expected_revision"], self.generation(key))
             self._room(db, conversation, len(dumps(body)))
             item = {
                 "id": str(uuid4()),
@@ -538,7 +566,9 @@ class LanguageService:
                         item["vocabulary"],
                         "language_parse",
                         utterance=item["body"]["utterance"],
+                        catalog_selection=item.get("catalog", {}).get("selection"),
                         provider_text=outcome["text"],
+                        owner=item,
                     )
                     item["provenance"] = {
                         **grant_body["provenance"],
@@ -565,7 +595,7 @@ class LanguageService:
         # any remote reservation can be issued.
         command = item["revalidation"]["command"] if item["revalidation"] else body["utterance"]
         value = self._compute(
-            key, item["revision_id"], item["vocabulary"], "language_parse", utterance=command
+            key, item["revision_id"], item["vocabulary"], "language_parse", utterance=command, owner=item
         )
         if item["revalidation"]:
             # Revalidation preserves the already reviewed query, not an inferred

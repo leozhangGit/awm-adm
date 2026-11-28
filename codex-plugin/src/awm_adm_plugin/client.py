@@ -100,6 +100,10 @@ class Client:
                         "quota_exceeded",
                         "forbidden",
                         "not_ready",
+                        "capacity_exceeded",
+                        "catalog_capacity_exceeded",
+                        "representation_required",
+                        "stale_cursor",
                     }
                     code = code if code in safe else "service_error"
                     raise Problem(
@@ -108,6 +112,10 @@ class Client:
                             "gone": "The bound model has been deleted. Choose a model explicitly before continuing.",
                             "stale_context": "The model changed. Review its current state before starting new work.",
                             "remote_calls_disabled": "Enable the connection in the AWM-ADM console to use Ask or Teach.",
+                            "capacity_exceeded": "A configured capacity prevented this operation. Check model capacity and service Settings before requesting new work.",
+                            "catalog_capacity_exceeded": "The predicate catalog reached its configured capacity. Check model capacity and service Settings.",
+                            "representation_required": "This model needs paged knowledge access or a streamed snapshot. Do not treat an oversized response as empty knowledge.",
+                            "stale_cursor": "This page belongs to a different revision or collection. Retrieve current context before starting a new enumeration.",
                         }.get(code, f"AWM-ADM could not complete this request ({code})."),
                     )
                 return value
@@ -171,3 +179,11 @@ class Client:
 
     def request_record(self, model, key):
         return self._request("GET", f"/adms/{identifier(model)}/requests/{identifier(key)}")
+
+    def changes(self, model, receipt, cursor=None):
+        if cursor is not None and (not isinstance(cursor, str) or len(cursor) > 2048):
+            raise Problem("invalid_read", "Use the cursor returned by the previous change page.")
+        params = {"limit": 100, **({"cursor": cursor} if cursor else {})}
+        return self._request(
+            "GET", f"/adms/{identifier(model)}/candidates/{identifier(receipt)}/changes?" + urlencode(params)
+        )

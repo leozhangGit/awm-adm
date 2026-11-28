@@ -40,7 +40,19 @@ class FeedService:
             row = db.execute("SELECT data FROM feed_runs WHERE id=?", (identity,)).fetchone()
         if not row:
             fault("not_found", "Feed run not found")
-        return loads(row[0])
+        result = loads(row[0])
+        if profile := result.get("local_maintenance"):
+            from ..capacity.maintenance import Maintenance
+
+            # This read also occurs inside the provider-claim transaction. Never
+            # run recovery writes through another connection while it owns WAL.
+            with self.store.db() as journal_db:
+                row = journal_db.execute(
+                    "SELECT * FROM maintenance_jobs WHERE id=?", (profile["id"],)
+                ).fetchone()
+                if row is not None:
+                    result["work"] = Maintenance._record(row)["used_work"]
+        return result
 
     def save_run(self, db, run):
         db.execute("UPDATE feed_runs SET status=?,data=? WHERE id=?", (run["status"], dumps(run), run["id"]))
@@ -57,7 +69,7 @@ class FeedService:
             )
             and feed["enabled"]
             and not info["archived"]
-            and feed["body"]["expected_source_generation"] == self.sources.policy(key)["generation"]
+            and feed["body"]["expected_source_generation"] == self.sources.generation(key)
             and feed["policy_epoch"] == info["policy_epoch"]
         )
 
@@ -80,6 +92,10 @@ class FeedService:
         with self.store.db(key) as db, self.store.transaction(db):
             self.require_interest(key, item)
             run = self.run(key, item["feed_run"])
+            if run.get("local_maintenance"):
+                # Every phase consumes the same durable journal lease. Reserving
+                # a full per-phase budget here would count the same work twice.
+                return
             amount = self.sources.managed_limits(parent=run.get("parent_task"))["max_work"]
             if run["work"] + amount > run["reservation"]["work"]:
                 fault("resource_exhausted", "Feed item local work reservation exhausted")
@@ -158,13 +174,12 @@ class FeedService:
                 > db.execute("SELECT COALESCE(max(seq),0) FROM source_versions").fetchone()[0]
             ):
                 fault("invalid_input", "Feed cursor exceeds received source history")
-            if db.execute("SELECT count(*) FROM feeds").fetchone()[0] >= 100:
-                fault("quota_exceeded", "Retained feed policy limit reached")
             self.sources.room(db, len(dumps(body)) + 4096)
             feed = {
                 **({"parent_task": parent_task, "allowance_id": allowance_id} if parent_task else {}),
                 "id": str(uuid4()),
                 "llm_policy": POLICY,
+                "local_maintenance_profile": "adm-maintenance/1",
                 "body": body,
                 "generation": 1,
                 "enabled": body["enabled"],
@@ -205,8 +220,17 @@ class FeedService:
         self.sources.wake.set()
         return feed
 
+    def work_per_item(self, feed):
+        from ..capacity.policy import MAINTENANCE_WORK
+
+        body = feed["body"]
+        if feed.get("local_maintenance_profile"):
+            return min(MAINTENANCE_WORK, max(1, body["budget"]["max_work"] // body["budget"]["max_items"]))
+        return 3 * self.sources.managed_limits(parent=feed.get("parent_task"))["max_work"]
+
     def attach(self, db, key, feed, source, pass_id="initial"):
         body = feed["body"]
+        local_work = self.work_per_item(feed)
         reservation = {
             "items": 1,
             "calls": int(body["extractor"] == "external"),
@@ -214,7 +238,7 @@ class FeedService:
             "output_tokens": body["call_limits"]["max_output_tokens"]
             if body["extractor"] == "external"
             else 0,
-            "work": 3 * self.sources.managed_limits(parent=feed.get("parent_task"))["max_work"],
+            "work": local_work,
         }
         if any(feed["reserved"][f] + reservation[f] > body["budget"]["max_" + f] for f in FIELDS):
             fault(
@@ -264,6 +288,21 @@ class FeedService:
                 "created": self.now(),
                 "seen": False,
             }
+            if feed.get("local_maintenance_profile"):
+                from ..capacity.maintenance import capture
+
+                owner = (
+                    self.runtime.conversations.teaching.get(key, feed["parent_task"])
+                    if feed.get("parent_task")
+                    else {}
+                )
+                run["local_maintenance"] = owner.get("local_maintenance") or capture(
+                    rid,
+                    key,
+                    self.store.revision(key, include_snapshot=False)["context"],
+                    self.runtime.settings.values.capacity,
+                    max_work=local_work,
+                )
             db.execute("INSERT INTO feed_runs VALUES(?,?,?,?)", (rid, pipeline, "queued", dumps(run)))
         db.execute(
             "INSERT INTO feed_items(feed,source_seq,pass_id,run,data) VALUES(?,?,?,?,?)",
@@ -697,8 +736,7 @@ class FeedService:
                     feed["stall_reason"] = "awaiting_review"
                 elif backlog and (
                     feed["remaining"]["items"] < 1
-                    or feed["remaining"]["work"]
-                    < 3 * self.sources.managed_limits(parent=feed.get("parent_task"))["max_work"]
+                    or feed["remaining"]["work"] < self.work_per_item(feed)
                     or (body["extractor"] == "external" and feed["remaining"]["calls"] < 1)
                 ):
                     feed["stall_reason"] = "lifetime_allowance_exhausted"

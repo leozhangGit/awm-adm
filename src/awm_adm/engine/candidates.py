@@ -35,11 +35,18 @@ class CandidatePackage:
     attachments: Mapping[str, bytes]
 
 
+class LocalCandidate(CandidatePackage):
+    """Receiver-assembled closure; public/provider transports cannot select it."""
+
+
 def unpack(package):
     """Validate receipt integrity; semantic checking happens after arrival is recorded."""
     if not isinstance(package, CandidatePackage) or type(package.envelope) is not bytes:
         raise InvalidIR("Expected a CandidatePackage with exact envelope bytes")
-    envelope = thaw(read_json(package.envelope))
+    from .structural import read_structure
+
+    local = isinstance(package, LocalCandidate)
+    envelope = read_structure(package.envelope, "candidate") if local else thaw(read_json(package.envelope))
     shape(
         envelope,
         (
@@ -97,8 +104,8 @@ def unpack(package):
         if len(data) > MAX_BYTES or digest(data) != key:
             raise InvalidIR("Attachment size or digest mismatch", path=path)
         total += len(data)
-        if total > MAX_PACKAGE_BYTES:
-            raise ResourceLimit("Candidate package exceeds 8 MB")
+        if total > (2_147_483_648 if local else MAX_PACKAGE_BYTES):
+            raise ResourceLimit("Candidate package exceeds its byte allowance")
         blobs[key], paths[path], roles[key] = data, key, entry["role"]
     if set(paths) != set(package.attachments):
         raise InvalidIR("Unlisted attachment supplied")
@@ -110,10 +117,25 @@ def unpack(package):
 
 
 def build_candidate(
-    base, declarations, *, candidate_id, evidence, retractions=(), addressed_gaps=(), evidence_by_symbol=None
+    base,
+    declarations,
+    *,
+    candidate_id,
+    evidence,
+    retractions=(),
+    addressed_gaps=(),
+    evidence_by_symbol=None,
+    local=False,
 ):
     """Construct a transport package; this does not admit its proposed model."""
-    declarations = thaw(read_json(declarations))
+    if local:
+        from .structural import MAX_ENTRIES
+
+        if not isinstance(declarations, Mapping) or len(declarations) > MAX_ENTRIES:
+            raise ResourceLimit("Local candidate declaration count exceeds its bound")
+        declarations = {symbol: thaw(read_json(body)) for symbol, body in declarations.items()}
+    else:
+        declarations = thaw(read_json(declarations))
     if not isinstance(declarations, dict):
         raise InvalidIR("declarations must be an object")
     attachments, entries = {}, []
@@ -134,11 +156,12 @@ def build_candidate(
             raise InvalidIR("Declaration evidence support must reference supplied evidence")
     proposals = []
     index = base.index
+    declaration_names, base_names = set(declarations), set(index)
     for number, (symbol, body) in enumerate(sorted(declarations.items())):
-        external = declaration_references(body) - declarations.keys()
-        if external - index.keys():
+        external = declaration_references(body) - declaration_names
+        if external - base_names:
             raise KnowledgeGap(
-                "Candidate uses unknown base dependencies", symbols=sorted(external - index.keys())
+                "Candidate uses unknown base dependencies", symbols=sorted(external - base_names)
             )
         artifact = {
             "artifact_kind": "declaration",
@@ -165,6 +188,6 @@ def build_candidate(
         "addressed_gaps": list(addressed_gaps),
         "attachments": entries,
     }
-    package = CandidatePackage(encode(envelope), attachments)
+    package = (LocalCandidate if local else CandidatePackage)(encode(envelope), attachments)
     unpack(package)
     return package

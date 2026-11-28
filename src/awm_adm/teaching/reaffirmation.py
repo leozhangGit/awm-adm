@@ -9,8 +9,11 @@ from .intent import attach, retain_support
 
 
 def pins(model, plan, budget):
-    accepted = model.document()["declarations"]
+    from ..engine.admission import dependent_closure
+
+    accepted = model.index
     revised = {s for c in plan["children"] for s in c["interfaces"]}
+    revised |= dependent_closure(model, revised & accepted.keys(), budget)
     selected = set()
     result = []
     for child in plan["children"]:
@@ -18,14 +21,14 @@ def pins(model, plan, budget):
         for symbol in child.get("reuse_symbols", []):
             budget.tick()
             name(symbol, qualified=True)
-            if symbol not in model.index:
+            if symbol not in accepted:
                 raise PreparationError("reaffirmation", "unknown_reuse_symbol")
             if symbol in revised or symbol in selected:
                 raise PreparationError("reaffirmation", "overlapping_reuse")
-            if accepted[symbol]["kind"] not in SLOTS:
+            if model.declaration(symbol)["kind"] not in SLOTS:
                 raise PreparationError("reaffirmation", "unsupported_reuse_kind")
             selected.add(symbol)
-            current[symbol] = model.index[symbol]
+            current[symbol] = accepted[symbol]
         result.append(current)
     return result
 

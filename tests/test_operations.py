@@ -29,6 +29,45 @@ def closed_pair(tmp_path):
     return key
 
 
+def test_backup_restores_partial_upload_and_retained_export_exactly(tmp_path):
+    from .test_snapshot_transfers import export
+
+    rt = Runtime(configuration(tmp_path / "app"), start_scheduler=False)
+    vault = GatewayStore(tmp_path / "gateway", Fernet.generate_key())
+    key = rt.create("Transfer source")["id"]
+    exported, content = export(rt, key)
+    item = rt.transfers.create(
+        {
+            "kind": "import",
+            "idempotency_key": "backup-upload",
+            "name": "Recovered copy",
+            "bytes": len(content),
+            "digest": "sha256:" + hashlib.sha256(content).hexdigest(),
+        }
+    )
+    rt.transfers.append(item["id"], 0, content[:100])
+    rt.close()
+    vault.close()
+    artifact = tmp_path / "backup"
+    backup(tmp_path / "app", tmp_path / "gateway", artifact)
+    assert len([p for p in artifact.rglob("snapshot.adm")]) == 2
+    target = tmp_path / "restored"
+    restore(artifact, target)
+    restored = Runtime(configuration(target / "app"), start_scheduler=False)
+    try:
+        assert restored.transfers.download(exported["id"])[0] == content
+        assert restored.transfers.get(item["id"])["received_bytes"] == 100
+        restored.transfers.append(item["id"], 100, content[100:])
+        restored.transfers.complete(item["id"])
+        assert restored.transfers.tick()
+        result = restored.transfers.get(item["id"])
+        assert result["status"] == "completed", result
+        assert result["result"]["id"] != key
+        assert restored.learning.usage()["calls"] == 0
+    finally:
+        restored.close()
+
+
 def test_backup_recovery_preserves_theories_history_and_fences_authority(tmp_path):
     rt = Runtime(configuration(tmp_path / "app"), start_scheduler=False)
     master = Fernet.generate_key()

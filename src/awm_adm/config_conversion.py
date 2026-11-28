@@ -70,7 +70,7 @@ def toml(value):
         if path:
             lines.extend(["", "[" + ".".join(path) + "]"])
         for key, item in data.items():
-            if not isinstance(item, dict):
+            if item is not None and not isinstance(item, dict):
                 lines.append(f"{key} = {json.dumps(item, ensure_ascii=False)}")
         for key, item in data.items():
             if isinstance(item, dict):

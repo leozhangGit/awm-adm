@@ -138,7 +138,10 @@ def compute(task, budget):
     ):
         raise ValueError("Teaching context does not match accepted snapshot")
     vocabulary, _ = effective_vocabulary(model, task["vocabulary"], budget)
-    base = {"catalog": catalog(model, vocabulary, budget), "requirements": thaw(checked["conformance"])}
+    base = {
+        "catalog": catalog(model, vocabulary, budget, utterance=task.get("catalog_utterance", "")),
+        "requirements": thaw(checked["conformance"]),
+    }
     if task["operation"] == "teaching_catalog":
         return {**base, "work": budget.used}
     stage = {"name": "wire"}
@@ -335,7 +338,9 @@ def check_reply(task, budget, model, vocabulary, base, stage):
     # Reconcile only inherited metadata; new provider proposals stay strict.
     vocabulary, _ = effective_vocabulary(view, vocabulary, budget)
     merged = {k: {**vocabulary[k], **plan["vocabulary"][k]} for k in vocabulary}
-    plan["vocabulary"] = validate_vocabulary(view, merged, budget)
+    validate_vocabulary(view, merged, budget)
+    # Retain only this bounded authored delta in the durable plan. Existing
+    # language registries remain independently owned and are reconciled at use.
     stage["name"] = "requirements"
     if plan["requirements"] is not None:
         additions = validate_policy(plan["requirements"], budget=budget)
@@ -353,6 +358,8 @@ def check_reply(task, budget, model, vocabulary, base, stage):
         "contracts": contracts,
         "dependencies": dependencies,
         "preserve_declarations": retained,
+        "preservation_profile": "adm-local-preservation/1",
+        "vocabulary_profile": "adm-vocabulary-delta/1",
         "reaffirm_declarations": reaffirmed,
         "owner_requirements_digest": digest(encode(base["requirements"])),
         "work": budget.used,

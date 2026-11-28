@@ -119,7 +119,9 @@ def test_source_queue_deadline_is_separate_from_execution(rig, monkeypatch, dela
     monkeypatch.setattr(rt.learning, "now", lambda: clock[0])
     monkeypatch.setattr(gateway_service.time, "time", lambda: clock[0])
     saved = job(rt, key, ingest(rt, key), **external(c))
-    assert saved["deadline"] - saved["created"] == 480
+    # The provider queue/call bounds are unchanged; local phases now have a
+    # separately accounted shared 900-second maintenance envelope.
+    assert saved["deadline"] - saved["created"] == 480 + 900
     rt.sources.tick()
     clock[0] += delay
     claimed = rt.learning.claim()

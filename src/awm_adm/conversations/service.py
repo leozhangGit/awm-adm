@@ -93,7 +93,7 @@ class Conversations:
                 theory_root=info["theory_version"],
                 support_root=info["support_root"],
                 policy_epoch=info["policy_epoch"],
-                vocabulary_generation=self.runtime.language.vocabulary(key)["generation"],
+                vocabulary_generation=self.runtime.language.generation(key),
                 source_policy_generation=info.get("source_policy_generation", 0),
             ).model_dump()
 
@@ -123,9 +123,6 @@ class Conversations:
         # Reserve room for the owner's turn, its response and terminal diagnostics.
         if count >= 196 or size + addition + 16384 > 1_048_576:
             fault("quota_exceeded", "This exchange has reached its storage limit; send a fresh request")
-        retained = db.execute("SELECT count(*) FROM chat_inputs").fetchone()[0]
-        if retained >= self.store.limits.queue_items_per_adm:
-            fault("quota_exceeded", "Retained conversation input limit reached")
         self.store.capacity(addition + 32768)
 
     def _turn(self, db, key, conversation, author, text, *, context=None, attachments=()):
