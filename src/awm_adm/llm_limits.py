@@ -14,7 +14,6 @@ QUEUE_MS = 60_000
 FINISH_MS = 60_000
 DELIVERY_MS = 3_000
 POLICY = "awm-adm-llm-limits/1"
-MAX_TEACH_CALLS = 26
 DEFAULT_INPUT = 256_000
 DEFAULT_OUTPUT = 32_768
 DEFAULT_EXECUTION_MS = 360_000
@@ -70,9 +69,14 @@ def aggregate(call, count):
     }
 
 
-def capture(policy, count):
+def capture(policy, count, *, learning_attempts=None):
     call = resolve_call(policy)
-    return {"profile": POLICY, "call": call, "aggregate": aggregate(call, count)}
+    return {
+        "profile": POLICY,
+        "call": call,
+        "aggregate": aggregate(call, count),
+        **({"learning_attempts": learning_attempts} if learning_attempts is not None else {}),
+    }
 
 
 def captured_call(owner):
@@ -90,9 +94,25 @@ def replay_body(submitted, captured, groups=("call_limits",)):
     return submitted | {g: captured[g] | submitted[g] for g in groups}
 
 
-def teaching_calls(children):
+def teaching_calls(children, learning_attempts=2):
+    # The default preserves retained tasks created before attempt-policy capture.
     return 2 + sum(
-        0 if child.get("kind") == "reaffirmation" else 6 if child.get("material") else 2 for child in children
+        0 if child.get("kind") == "reaffirmation" else 6 if child.get("material") else learning_attempts
+        for child in children
+    )
+
+
+def teaching_max_calls(objectives, learning_attempts):
+    return 2 + objectives * max(6, learning_attempts)
+
+
+def learning_attempt_ceiling(call):
+    # Existing episode envelope schema bounds, applied before accepting settings.
+    return min(
+        100,
+        10_000_000 // call["max_input_tokens"],
+        10_000_000 // call["max_output_tokens"],
+        (86_400_000 - FINISH_MS) // (QUEUE_MS + call["max_duration_ms"]),
     )
 
 

@@ -12,6 +12,20 @@ export type Exchange = {
   explanation: string | null;
   outcome_label?: string | null;
   failure_code: string | null;
+  workflow_outcome?: {
+    profile: string;
+    authority: string;
+    status: string;
+    continuation: string;
+    publication_count: number;
+    objectives: {
+      total: number;
+      accepted: number;
+      unresolved: number;
+      unattempted: number;
+    };
+    dispatch: { unknown: number; complete: boolean };
+  };
 };
 export type Message = {
   idempotency_key: string;
@@ -53,6 +67,16 @@ export function replyText(item: Exchange): string {
   );
 }
 export function outcomeNote(item: Exchange): string | null {
+  const workflow = item.workflow_outcome;
+  if (
+    workflow?.profile === "adm-workflow-outcome/1" &&
+    workflow.authority === "service_records"
+  ) {
+    if (workflow.dispatch?.unknown > 0)
+      return "A provider outcome is uncertain. Inspect the retained work before submitting again.";
+    if (workflow.status === "partially_succeeded")
+      return `Saved ${workflow.objectives.accepted} of ${workflow.objectives.total} objectives. Review the unfinished work before continuing.`;
+  }
   if (
     !item.explanation ||
     !item.outcome_text ||

@@ -14,6 +14,31 @@ class Problem(Exception):
         super().__init__(summary)
 
 
+def capacity_summary(value, fallback):
+    """Expose only numeric, service-authored capacity fields, never arbitrary text."""
+    detail = value.get("details")
+    if not isinstance(detail, dict):
+        return fallback
+    labels = {
+        "retained_input_bytes": "Retained teaching input bytes",
+        "linked_messages": "Linked messages",
+        "attachment_bytes": "Attachment bytes",
+        "source_item_bytes": "Source item bytes",
+        "source_batch_bytes": "Source batch bytes",
+        "source_batch_items": "Source batch items",
+        "teaching_objectives": "Teaching objectives",
+        "authored_interfaces": "Authored interfaces",
+    }
+    resource = detail.get("resource")
+    label = labels.get(resource) if isinstance(resource, str) else None
+    required, limit = detail.get("required"), detail.get("limit")
+    if not label or any(type(n) is not int or not 0 <= n < 2**53 for n in (required, limit)):
+        return fallback
+    if resource == "linked_messages" and detail.get("scope") == "ask_clarification":
+        return f"Ask clarification messages: required {required:,}; limit {limit:,}, including the original question. Restate the complete question with the clarified details as a new exchange; changing the Teach setting does not change this bound. Do not resubmit automatically."
+    return f"{label}: required {required:,}; configured limit {limit:,}. Review Settings or reduce the requested scope; do not silently drop supplied material or resubmit."
+
+
 def identifier(value):
     try:
         if str(UUID(value)) != value:
@@ -106,18 +131,18 @@ class Client:
                         "stale_cursor",
                     }
                     code = code if code in safe else "service_error"
-                    raise Problem(
-                        code,
-                        {
-                            "gone": "The bound model has been deleted. Choose a model explicitly before continuing.",
-                            "stale_context": "The model changed. Review its current state before starting new work.",
-                            "remote_calls_disabled": "Enable the connection in the AWM-ADM console to use Ask or Teach.",
-                            "capacity_exceeded": "A configured capacity prevented this operation. Check model capacity and service Settings before requesting new work.",
-                            "catalog_capacity_exceeded": "The predicate catalog reached its configured capacity. Check model capacity and service Settings.",
-                            "representation_required": "This model needs paged knowledge access or a streamed snapshot. Do not treat an oversized response as empty knowledge.",
-                            "stale_cursor": "This page belongs to a different revision or collection. Retrieve current context before starting a new enumeration.",
-                        }.get(code, f"AWM-ADM could not complete this request ({code})."),
-                    )
+                    summary = {
+                        "gone": "The bound model has been deleted. Choose a model explicitly before continuing.",
+                        "stale_context": "The model changed. Review its current state before starting new work.",
+                        "remote_calls_disabled": "Enable the connection in the AWM-ADM console to use Ask or Teach.",
+                        "capacity_exceeded": "A configured capacity prevented this operation. Check model capacity and service Settings before requesting new work.",
+                        "catalog_capacity_exceeded": "The predicate catalog reached its configured capacity. Check model capacity and service Settings.",
+                        "representation_required": "This model needs paged knowledge access or a streamed snapshot. Do not treat an oversized response as empty knowledge.",
+                        "stale_cursor": "This page belongs to a different revision or collection. Retrieve current context before starting a new enumeration.",
+                    }.get(code, f"AWM-ADM could not complete this request ({code}).")
+                    if code == "capacity_exceeded":
+                        summary = capacity_summary(value, summary)
+                    raise Problem(code, summary)
                 return value
             finally:
                 connection.close()

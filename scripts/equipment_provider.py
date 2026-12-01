@@ -166,7 +166,13 @@ def recorded_reply(wire):
             ]
         if any(
             p in body.get("instructions", "")
-            for p in (TEMPORAL_PROFILE, ASSESSED_PROFILE, "awm-adm-teaching-reply/8")
+            for p in (
+                TEMPORAL_PROFILE,
+                ASSESSED_PROFILE,
+                "awm-adm-teaching-reply/8",
+                "awm-adm-teaching-reply/10",
+                "awm-adm-teaching-reply/12",
+            )
         ):
             reply["profile"] = TEMPORAL_PROFILE
             scope = view(reply["plan"].pop("source_projection"))
@@ -178,15 +184,67 @@ def recorded_reply(wire):
             ASSESSED_LEGACY_PROFILE,
             "awm-adm-teaching-reply/8",
             "awm-adm-teaching-reply/9",
+            "awm-adm-teaching-reply/10",
+            "awm-adm-teaching-reply/11",
+            "awm-adm-teaching-reply/12",
+            "awm-adm-teaching-reply/13",
         ):
             if profile in body.get("instructions", ""):
                 reply.pop("status")
                 reply.update(
                     profile=profile, missing_information=[], unsupported_capabilities=[], question=None
                 )
-        if reply["profile"] in {"awm-adm-teaching-reply/8", "awm-adm-teaching-reply/9"}:
+        if reply["profile"] in {
+            "awm-adm-teaching-reply/8",
+            "awm-adm-teaching-reply/9",
+            "awm-adm-teaching-reply/10",
+            "awm-adm-teaching-reply/11",
+            "awm-adm-teaching-reply/12",
+            "awm-adm-teaching-reply/13",
+        }:
             for child in reply["plan"]["children"]:
                 child["reuse_symbols"] = []
+        if reply["profile"] in {
+            "awm-adm-teaching-reply/10",
+            "awm-adm-teaching-reply/11",
+            "awm-adm-teaching-reply/12",
+            "awm-adm-teaching-reply/13",
+        }:
+            reply["condition_coverage"] = [
+                {
+                    "symbol": "equipment.can_borrow",
+                    "input_id": ids[0],
+                    "material_id": None,
+                    "source_quote": "borrowed is fewer than 2 AND available is at least 1",
+                    "condition": "Both borrowing conditions must hold",
+                    "mapping": "input",
+                    "input_paths": ["borrowed", "available"],
+                    "dependencies": [],
+                    "result_meaning": "True exactly when the supplied counts satisfy both conditions",
+                    "cases": [
+                        {
+                            "inputs_json": dumps({"borrowed": b, "available": a}).decode(),
+                            "result_json": dumps(b < 2 and a >= 1).decode(),
+                        }
+                        for b, a in [(1, 1), (2, 1), (1, 0)]
+                    ],
+                }
+            ]
+        if reply["profile"] in {"awm-adm-teaching-reply/12", "awm-adm-teaching-reply/13"}:
+            reply["capacity_candidate"] = None
+            original = reply["condition_coverage"][0]
+            reply["condition_coverage"] = [
+                {
+                    **original,
+                    "condition": "Borrower limit",
+                    "contrast": {"input_paths": ["borrowed"], "case_indices": [0, 1]},
+                },
+                {
+                    **original,
+                    "condition": "Availability",
+                    "contrast": {"input_paths": ["available"], "case_indices": [0, 2]},
+                },
+            ]
         return reply
     if name == "adm_construction_v1":
         return fixture("recorded-acquisition.json")

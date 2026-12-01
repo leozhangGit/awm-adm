@@ -43,6 +43,51 @@ def check_target(state, item):
         )
 
 
+def preparation_assessment(value):
+    """Preserve bounded diagnostic data, never interpret it as execution authority."""
+    if value is None:
+        return None, None  # Older interactions need not contain an assessment.
+    if (
+        not isinstance(value, dict)
+        or value.get("profile") != "awm-adm-preparation-assessment/1"
+        or not isinstance(value.get("kind"), str)
+        or value.get("kind")
+        not in {"ready", "missing_information", "unsupported_capability", "representation_unresolved"}
+        or value.get("classification_authority") != "provider_proposed"
+        or not isinstance(value.get("missing_information"), list)
+        or not isinstance(value.get("unsupported_capabilities"), list)
+    ):
+        return None, "invalid_format"
+    try:
+        encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
+        if len(encoded.encode("utf-8")) > 65_536:
+            return None, "size_limit"
+        return json.loads(encoded), None
+    except (TypeError, ValueError, RecursionError, UnicodeError):
+        return None, "invalid_format"
+
+
+def workflow_outcome(value):
+    """Optional additive service metadata; incompatible detail never masks an outcome."""
+    if value is None:
+        return None, None
+    if (
+        not isinstance(value, dict)
+        or value.get("profile") != "adm-workflow-outcome/1"
+        or value.get("authority") != "service_records"
+        or value.get("automatic_retry") is not False
+        or not isinstance(value.get("publication"), list)
+    ):
+        return None, "invalid_format"
+    try:
+        raw = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
+        if len(raw) > 65536 or len(value["publication"]) > 32:
+            return None, "size_limit"
+        return json.loads(raw), None
+    except (TypeError, ValueError, RecursionError, UnicodeError):
+        return None, "invalid_format"
+
+
 def present(c, model, key, item):
     value = item.get("result") or {}
     teaching = value.get("teaching") or {}
@@ -74,8 +119,12 @@ def present(c, model, key, item):
     )
     if item.get("error"):
         summary = item["error"]["summary"]
+    assessment, omitted = preparation_assessment(value.get("preparation_assessment"))
+    workflow, workflow_omitted = workflow_outcome(value.get("workflow_outcome"))
     return {
         "state": status,
+        "workflow_outcome": workflow,
+        "workflow_outcome_omitted": workflow_omitted,
         "summary": str(summary)[:2400],
         "work_id": key,
         "kind": item["kind"],
@@ -89,6 +138,8 @@ def present(c, model, key, item):
         "explanation_authority": "explanation_only",
         "failure_code": value.get("failure_code") or (item.get("error") or {}).get("code"),
         "failure_diagnostics": value.get("failure_diagnostics"),
+        "preparation_assessment": assessment,
+        "preparation_assessment_omitted": omitted,
         "teaching_summary": teaching.get("summary"),
         "admissions": admissions[:32],
         "admissions_complete": len(admissions) <= 32,

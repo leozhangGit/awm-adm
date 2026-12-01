@@ -81,3 +81,84 @@ test("capacity edits preserve exact byte settings and enforce hierarchy", () => 
   );
   assert.deepEqual(settingsDraft({ ...defaults, capacity }), original);
 });
+
+test("working and compute settings round trip without losing untouched limits", () => {
+  const model_work = {
+    model_count: 10,
+    teach_input_bytes: 131072,
+    teach_messages: 8,
+    teach_objectives: 4,
+    teach_interfaces: 32,
+    acquisition_bytes: 131072,
+    private_draft_bytes: 262144,
+    history_turns: 6,
+    history_bytes: 16384,
+    attachment_bytes: 262144,
+    source_item_bytes: 262144,
+    source_batch_bytes: 2097152,
+    source_batch_items: 100,
+    source_claims: 100,
+  };
+  const local_request = {
+    max_work: 5000000,
+    max_duration_ms: 30000,
+    max_states: 100000,
+    max_search_bytes: 16777216,
+  };
+  const values = { ...defaults, model_work, local_request };
+  const draft = settingsDraft(values);
+  const bounds = {
+    teach_input_bytes: { minimum: 1024, maximum: 131072, unit: "bytes" },
+    teach_messages: { minimum: 1, maximum: 8, unit: "items" },
+  };
+  assert.deepEqual(settingsValues(draft, undefined, bounds), values);
+  for (const teach_input_bytes of ["1023", "131073", "", "1.5"])
+    assert.throws(() =>
+      settingsValues(
+        { ...draft, model_work: { ...draft.model_work, teach_input_bytes } },
+        undefined,
+        bounds,
+      ),
+    );
+  assert.throws(() =>
+    settingsValues(
+      { ...draft, model_work: { ...draft.model_work, teach_messages: "9" } },
+      undefined,
+      bounds,
+    ),
+  );
+  assert.throws(() =>
+    settingsValues(
+      {
+        ...draft,
+        model_work: { ...draft.model_work, source_batch_bytes: "1024" },
+      },
+      undefined,
+      bounds,
+    ),
+  );
+  assert.deepEqual(settingsDraft(values), draft);
+});
+
+test("learning attempts round trip and derive compatible episode envelopes", () => {
+  const values = { ...defaults, learning_attempts: 8 };
+  const draft = settingsDraft(values);
+  assert.equal(draft.attempts, "8");
+  assert.deepEqual(settingsValues(draft), values);
+  assert.equal(
+    settingsValues({ ...draft, attempts: "39" }).learning_attempts,
+    39,
+  );
+  for (const attempts of ["", "0", "-1", "1.5", "40", "101", "NaN"]) {
+    assert.throws(() => settingsValues({ ...draft, attempts }));
+  }
+  assert.throws(() =>
+    settingsValues({ ...draft, input: "1050000", attempts: "10" }),
+  );
+  assert.equal(
+    settingsValues({ ...draft, input: "1050000", attempts: "9" })
+      .learning_attempts,
+    9,
+  );
+  assert.deepEqual(settingsDraft(values), draft);
+});

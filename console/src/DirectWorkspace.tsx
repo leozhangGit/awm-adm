@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api.ts";
 import { Notice } from "./components.tsx";
+import { attachmentPages } from "./attachment-pages.ts";
 import { ChatHistory } from "./ChatHistory.tsx";
 import { chatPages, mergeExchanges } from "./chat-pages.ts";
 import type { ChatPage } from "./chat-pages.ts";
@@ -21,6 +22,7 @@ type Attachment = {
   name: string;
   byte_count: number;
   current_source_version: string | null;
+  sequence?: number;
 };
 export function DirectWorkspace({
   adm,
@@ -47,6 +49,38 @@ export function DirectWorkspace({
     () => readDraft(sessionStorage, prefix + ":reply") || null,
   );
   const [files, setFiles] = useState<Attachment[]>([]);
+  const [fileCursor, setFileCursor] = useState<number | null>(null);
+  const [loadingFiles, setLoadingFiles] = useState(false);
+  const filePages = useRef(attachmentPages());
+  const fileRequest = useRef(false);
+  const mergeFiles = (old: Attachment[], next: Attachment[]) =>
+    [
+      ...new Map([...old, ...next].map((item) => [item.id, item])).values(),
+    ].sort(
+      (a, b) =>
+        (b.sequence ?? Number.MAX_SAFE_INTEGER) -
+        (a.sequence ?? Number.MAX_SAFE_INTEGER),
+    );
+  async function loadFiles() {
+    if (fileCursor === null || loadingFiles || fileRequest.current) return;
+    fileRequest.current = true;
+    setLoadingFiles(true);
+    try {
+      const page = await api<{
+        items: Attachment[];
+        next_cursor: number | null;
+      }>(`/adms/${adm.id}/attachments?before=${fileCursor}`);
+      if (mounted.current) {
+        setFiles((old) => mergeFiles(old, page.items));
+        setFileCursor(filePages.current.loaded(page.next_cursor));
+      }
+    } catch (error) {
+      if (mounted.current) setError((error as Error).message);
+    } finally {
+      fileRequest.current = false;
+      if (mounted.current) setLoadingFiles(false);
+    }
+  }
   const [selected, setSelected] = useState<string[]>(() => {
     try {
       const v = JSON.parse(
@@ -137,17 +171,25 @@ export function DirectWorkspace({
         const state = await api<{ state: string }>("/connection", {
           signal: controller.signal,
         });
-        if (channel === "teach") {
-          const attachments = await api<{ items: Attachment[] }>(
-            `/adms/${adm.id}/attachments`,
-            { signal: controller.signal },
-          );
-          if (mounted.current)
-            setFiles((old) =>
-              JSON.stringify(old) === JSON.stringify(attachments.items)
-                ? old
-                : attachments.items,
-            );
+        if (channel === "teach" && !fileRequest.current) {
+          fileRequest.current = true;
+          try {
+            const attachments = await api<{
+              items: Attachment[];
+              next_cursor: number | null;
+            }>(`/adms/${adm.id}/attachments`, { signal: controller.signal });
+            if (mounted.current) {
+              setFiles((old) => mergeFiles(old, attachments.items));
+              setFileCursor(
+                filePages.current.refresh(
+                  attachments.items.map((i) => i.sequence ?? 0),
+                  attachments.next_cursor,
+                ),
+              );
+            }
+          } finally {
+            fileRequest.current = false;
+          }
         }
         await history.refresh();
         if (!mounted.current) return;
@@ -307,7 +349,7 @@ export function DirectWorkspace({
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={3}
-          maxLength={16384}
+          maxLength={65536}
           disabled={sending || Boolean(pending)}
           placeholder={
             channel === "ask" ? "Ask this model…" : "Teach this model…"
@@ -327,6 +369,15 @@ export function DirectWorkspace({
               }}
             />
             {uploading && <span role="status">Attaching…</span>}
+            {fileCursor !== null && (
+              <button
+                type="button"
+                disabled={loadingFiles}
+                onClick={() => void loadFiles()}
+              >
+                {loadingFiles ? "Loading files…" : "Load more saved files"}
+              </button>
+            )}
             {files.length > 0 && (
               <div className="attachment-choices" aria-label="Saved files">
                 {files.map((file) => (

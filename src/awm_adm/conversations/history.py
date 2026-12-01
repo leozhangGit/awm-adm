@@ -39,7 +39,7 @@ identity rather than inventing a new symbol or claiming an exhaustive search.
 """
 
 
-def snapshot_metadata(checked, budget, *, utterance=None):
+def snapshot_metadata(checked, budget, *, utterance=None, max_bytes=32768):
     """Bounded read of validated metadata; never return source bytes or fact values."""
     from ..sources.compute import projected
 
@@ -63,7 +63,7 @@ def snapshot_metadata(checked, budget, *, utterance=None):
     selected, size = [], 0
     for raw in ordered:
         budget.tick()
-        if len(selected) < 32 and size + len(raw) <= 32768:
+        if len(selected) < 32 and size + len(raw) <= min(32768, max_bytes):
             selected.append(profiles[raw])
             size += len(raw)
     return selected, {

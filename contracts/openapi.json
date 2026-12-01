@@ -5247,6 +5247,29 @@
               "type": "string",
               "title": "Adm"
             }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
           }
         ],
         "responses": {
@@ -9013,6 +9036,39 @@
                 "type": "null"
               }
             ]
+          },
+          "model_work": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "local_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "learning_attempts": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Learning Attempts"
           }
         },
         "additionalProperties": false,
@@ -9634,6 +9690,111 @@
           "vocabulary"
         ],
         "title": "VocabularyInput"
+      },
+      "WorkPolicy": {
+        "properties": {
+          "model_count": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Model Count",
+            "default": 10
+          },
+          "teach_input_bytes": {
+            "type": "integer",
+            "maximum": 131072.0,
+            "minimum": 1024.0,
+            "title": "Teach Input Bytes",
+            "default": 131072
+          },
+          "teach_messages": {
+            "type": "integer",
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Teach Messages",
+            "default": 8
+          },
+          "teach_objectives": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Teach Objectives",
+            "default": 4
+          },
+          "teach_interfaces": {
+            "type": "integer",
+            "maximum": 32.0,
+            "minimum": 1.0,
+            "title": "Teach Interfaces",
+            "default": 32
+          },
+          "acquisition_bytes": {
+            "type": "integer",
+            "maximum": 131072.0,
+            "minimum": 1024.0,
+            "title": "Acquisition Bytes",
+            "default": 131072
+          },
+          "private_draft_bytes": {
+            "type": "integer",
+            "maximum": 262144.0,
+            "minimum": 1024.0,
+            "title": "Private Draft Bytes",
+            "default": 262144
+          },
+          "history_turns": {
+            "type": "integer",
+            "maximum": 6.0,
+            "minimum": 1.0,
+            "title": "History Turns",
+            "default": 6
+          },
+          "history_bytes": {
+            "type": "integer",
+            "maximum": 16384.0,
+            "minimum": 1024.0,
+            "title": "History Bytes",
+            "default": 16384
+          },
+          "attachment_bytes": {
+            "type": "integer",
+            "maximum": 262144.0,
+            "minimum": 1.0,
+            "title": "Attachment Bytes",
+            "default": 262144
+          },
+          "source_item_bytes": {
+            "type": "integer",
+            "maximum": 2097152.0,
+            "minimum": 1.0,
+            "title": "Source Item Bytes",
+            "default": 262144
+          },
+          "source_batch_bytes": {
+            "type": "integer",
+            "maximum": 2097152.0,
+            "minimum": 1.0,
+            "title": "Source Batch Bytes",
+            "default": 2097152
+          },
+          "source_batch_items": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Source Batch Items",
+            "default": 100
+          },
+          "source_claims": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Source Claims",
+            "default": 100
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "WorkPolicy"
       }
     }
   }

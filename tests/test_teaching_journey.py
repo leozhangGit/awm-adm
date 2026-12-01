@@ -67,7 +67,9 @@ def run_trial(rt, gw, tmp_path):
         assert task["status"] != "awaiting_decision"
         if task["status"] == "succeeded":
             break
-    assert task["status"] == "succeeded", task
+    assert task["status"] == "succeeded", {
+        k: task.get(k) for k in ("status", "failure_code", "failure_diagnostics", "execution")
+    }
     assert len(task["execution"]["summary"]["accepted"]) == 2
     assert len(calls) == 4
     feed = rt.sources.feeds.overview(key)["feeds"][0]

@@ -1,0 +1,201 @@
+{
+  "$defs": {
+    "InputMeaning": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "maxLength": 256,
+          "title": "Path",
+          "type": "string"
+        },
+        "type": {
+          "additionalProperties": true,
+          "title": "Type",
+          "type": "object"
+        },
+        "origin": {
+          "const": "caller_supplied_when_invoked",
+          "title": "Origin",
+          "type": "string"
+        },
+        "meaning": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Meaning",
+          "type": "array"
+        }
+      },
+      "required": [
+        "path",
+        "type",
+        "origin",
+        "meaning"
+      ],
+      "title": "InputMeaning",
+      "type": "object"
+    },
+    "OutputMeaning": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "const": "",
+          "title": "Path",
+          "type": "string"
+        },
+        "meaning": {
+          "maxLength": 1024,
+          "title": "Meaning",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "conditional_obligation",
+            "provider_described_value"
+          ],
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "meaning",
+        "role"
+      ],
+      "title": "OutputMeaning",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "profile": {
+      "const": "adm-capability-description/1",
+      "title": "Profile",
+      "type": "string"
+    },
+    "symbol": {
+      "maxLength": 200,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)+$",
+      "title": "Symbol",
+      "type": "string"
+    },
+    "definition_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Definition Digest",
+      "type": "string"
+    },
+    "dependencies": {
+      "patternProperties": {
+        "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)+$": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 200
+      },
+      "title": "Dependencies",
+      "type": "object"
+    },
+    "purpose": {
+      "maxLength": 2000,
+      "title": "Purpose",
+      "type": "string"
+    },
+    "fields_abbreviated": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 1024,
+      "title": "Fields Abbreviated",
+      "type": "array"
+    },
+    "inputs": {
+      "items": {
+        "$ref": "#/$defs/InputMeaning"
+      },
+      "title": "Inputs",
+      "type": "array"
+    },
+    "outputs": {
+      "items": {
+        "$ref": "#/$defs/OutputMeaning"
+      },
+      "maxItems": 32,
+      "title": "Outputs",
+      "type": "array"
+    },
+    "scope": {
+      "maxLength": 1024,
+      "title": "Scope",
+      "type": "string"
+    },
+    "knowledge_intent_roles": {
+      "items": {
+        "enum": [
+          "adopted_rule",
+          "adopted_premise",
+          "observation",
+          "unspecified"
+        ],
+        "type": "string"
+      },
+      "title": "Knowledge Intent Roles",
+      "type": "array"
+    },
+    "shared_task_artifact": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Shared Task Artifact",
+      "type": "string"
+    },
+    "condition_indexes": {
+      "items": {
+        "type": "integer"
+      },
+      "maxItems": 256,
+      "title": "Condition Indexes",
+      "type": "array"
+    },
+    "interpretation_authority": {
+      "const": "provider_proposed",
+      "title": "Interpretation Authority",
+      "type": "string"
+    },
+    "semantic_scope_verified": {
+      "const": false,
+      "title": "Semantic Scope Verified",
+      "type": "boolean"
+    },
+    "external_truth": {
+      "const": "not_established",
+      "title": "External Truth",
+      "type": "string"
+    },
+    "human_review": {
+      "const": "not_established",
+      "title": "Human Review",
+      "type": "string"
+    }
+  },
+  "required": [
+    "profile",
+    "symbol",
+    "definition_digest",
+    "dependencies",
+    "purpose",
+    "fields_abbreviated",
+    "inputs",
+    "outputs",
+    "scope",
+    "knowledge_intent_roles",
+    "shared_task_artifact",
+    "condition_indexes",
+    "interpretation_authority",
+    "semantic_scope_verified",
+    "external_truth",
+    "human_review"
+  ],
+  "title": "CapabilityDescription",
+  "type": "object"
+}

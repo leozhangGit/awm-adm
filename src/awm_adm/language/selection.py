@@ -16,7 +16,22 @@ def terms(text):
     return set(re.findall(r"[a-z0-9]+", text.casefold()))
 
 
-def select(entries, vocabulary, modules, root, budget, *, utterance="", selection=None):
+def select(
+    entries,
+    vocabulary,
+    modules,
+    root,
+    budget,
+    *,
+    utterance="",
+    selection=None,
+    max_bytes=MAX_BYTES,
+    discovery=None,
+    dependencies=None,
+):
+    max_bytes = (selection or {}).get("context_bytes", max_bytes)
+    if type(max_bytes) is not int or not 1024 <= max_bytes <= MAX_BYTES:
+        raise InvalidIR("Invalid language disclosure byte bound")
     all_symbols = set(entries)
     if selection is not None:
         if (
@@ -30,10 +45,23 @@ def select(entries, vocabulary, modules, root, budget, *, utterance="", selectio
             or not set(selection["selected_ids"]) <= all_symbols
         ):
             raise InvalidIR("Language selection no longer matches its pinned model")
+        if (
+            selection.get("capability_discovery") is not None
+            and selection["capability_discovery"]["binding"] != discovery
+        ):
+            raise InvalidIR("Capability descriptions changed since interpretation")
         symbols = selection["selected_ids"]
     else:
         query = terms(utterance)
-        scores = {s: len(query & terms(s)) for s in entries}
+        exact = set(re.findall(r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)+", utterance.casefold()))
+        scores = {}
+        for s, entry in entries.items():
+            budget.tick()
+            scores[s] = len(query & terms(s))
+            if entry.get("capability"):
+                scores[s] += 2 * len(query & terms(encode(entry["capability"]).decode()))
+            if s.casefold() in exact:
+                scores[s] += 1000000
         for alias, targets in vocabulary["aliases"].items():
             score = len(query & terms(alias))
             if score:
@@ -41,14 +69,31 @@ def select(entries, vocabulary, modules, root, budget, *, utterance="", selectio
                     if target in scores:
                         scores[target] += score * 2
         symbols = sorted(entries, key=lambda s: (-scores[s], s))[:MAX_ENTRIES]
+    roots = list(symbols)
+    if dependencies and selection is None:
+        symbols = []
+        seen = set()
+        for symbol in roots:
+            closure = [symbol, *sorted(dependencies(symbol))]
+            for dep in closure:
+                budget.tick()
+                if dep in entries and dep not in seen and len(symbols) < MAX_ENTRIES:
+                    seen.add(dep)
+                    symbols.append(dep)
     chosen = {}
-    size = 2048
+    size = min(2048, max_bytes // 8)
     for symbol in symbols:
         budget.tick()
-        entry_size = len(encode({symbol: entries[symbol]}))
-        if size + entry_size > MAX_BYTES // 2:
+        entry = entries[symbol]
+        entry_size = len(encode({symbol: entry}))
+        if size + entry_size > max_bytes // 2 and "capability" in entry:
+            # Optional prose must not suppress a usable executable interface.
+            entry = {k: v for k, v in entry.items() if k != "capability"}
+            entry["capability_omitted"] = "disclosure_byte_bound"
+            entry_size = len(encode({symbol: entry}))
+        if size + entry_size > max_bytes // 2:
             continue
-        chosen[symbol] = entries[symbol]
+        chosen[symbol] = entry
         size += entry_size
     if selection is not None and set(chosen) != set(symbols):
         raise InvalidIR("Selected language headers exceed their captured disclosure bound")
@@ -63,7 +108,7 @@ def select(entries, vocabulary, modules, root, budget, *, utterance="", selectio
             ):
                 continue
             amount = len(encode({key: value}))
-            if size + amount > MAX_BYTES - 32768:
+            if size + amount > max_bytes - min(32768, max_bytes // 8):
                 continue
             vocabulary_view[field][key] = value
             size += amount
@@ -73,6 +118,7 @@ def select(entries, vocabulary, modules, root, budget, *, utterance="", selectio
     vocabulary_complete = all(len(vocabulary_view[k]) == len(v) for k, v in vocabulary.items())
     binding = selection or {
         "profile": PROFILE,
+        **({"context_bytes": max_bytes} if max_bytes != MAX_BYTES else {}),
         "theory_root": root,
         "available_count": len(entries),
         "selected_ids": list(chosen),
@@ -86,4 +132,21 @@ def select(entries, vocabulary, modules, root, budget, *, utterance="", selectio
         "filter_digest": digest(encode({"utterance": utterance})),
         "meaning": "Selected language context only; local validation checks the complete accepted model",
     }
+    if discovery is not None and selection is None:
+        absent = sorted(
+            {d for s in chosen for d in (dependencies(s) if dependencies else []) if d not in chosen}
+        )
+        binding["capability_discovery"] = {
+            "binding": discovery,
+            "scanned": len(entries),
+            "matched": sum(score > 0 for score in scores.values()),
+            "selected": len(chosen),
+            "described": sum("capability" in v for v in chosen.values()),
+            "descriptions_omitted": sum("capability_omitted" in v for v in chosen.values()),
+            "omitted": len(entries) - len(chosen),
+            "dependencies_complete": not absent,
+            "missing_dependency_count": len(absent),
+            "omission_reason": "count_or_byte_bound" if len(chosen) < len(entries) else None,
+            "meaning": "Local lexical discovery, not semantic completeness. Missing metadata and omitted candidates do not establish unsupported capability.",
+        }
     return chosen, vocabulary_view, selected_modules, binding

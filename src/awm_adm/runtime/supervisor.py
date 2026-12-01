@@ -159,6 +159,20 @@ class Supervisor:
                         )
                     ):
                         fault.local_diagnostic = {k: diagnostic[k] for k in ("reason", "work", "elapsed_ms")}
+                        fault.local_diagnostic.update(
+                            {
+                                k: diagnostic[k]
+                                for k in ("work_limit", "time_limit_ms")
+                                if type(diagnostic.get(k)) is int and diagnostic[k] >= 0
+                            }
+                        )
+                        exhausted = diagnostic.get("exhausted")
+                        if (
+                            isinstance(exhausted, list)
+                            and exhausted
+                            and all(v in {"work", "time"} for v in exhausted)
+                        ):
+                            fault.local_diagnostic["exhausted"] = exhausted
                     raise fault
                 value = response["value"]
                 consumed = value.get("work") if isinstance(value, dict) else None

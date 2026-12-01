@@ -12,6 +12,7 @@ from ..learning.service import fault, fingerprint
 from ..llm_limits import POLICY, aggregate, replay_body, request_body, resolve_call
 from ..providers.wire import make_wire, provenance
 from ..runtime.protocol import RuntimeFault, dumps, loads
+from ..work_limits import captured as captured_work
 from .models import BatchInput, ExtractionOutput, JobInput, PolicyInput, Projection, ProjectionInput
 
 FINAL_RECEIPTS = "'accepted','rejected','invalid','partial','cancelled','inconclusive'"
@@ -256,7 +257,7 @@ class SourceService:
         if parent_task:
             self.runtime.conversations.intake.parent_valid(key, parent_task)
         profile = body["projection"]
-        caps = self.runtime.config.sources
+        caps = self.runtime.settings.sources
         if (
             profile
             and profile.get("profile") != "awm-adm-temporal-catalog/1"
@@ -333,7 +334,7 @@ class SourceService:
         self.check_catalog_growth(key, old.get("projection"), body["projection"], parent_task)
         if not old.get("projection"):
             fault("needs_specification", "Install the initial source projection first")
-        caps = self.runtime.config.sources
+        caps = self.runtime.settings.sources
         if body["projection"].get("profile") != "awm-adm-temporal-catalog/1" and (
             len(body["projection"]["entities"]) > caps.projection_entities
             or len(body["projection"]["cells"]) > caps.projection_intervals
@@ -450,12 +451,16 @@ class SourceService:
         body = BatchInput.model_validate(body).model_dump()
         if parent_task:
             self.runtime.conversations.intake.parent_valid(key, parent_task)
-        caps = self.runtime.config.sources
-        if (
-            len(body["items"]) > caps.batch_items
-            or sum(len(i["content"].encode()) for i in body["items"]) > caps.batch_bytes
-        ):
-            fault("invalid_limits", "Source batch exceeds configured limits")
+        caps = self.runtime.settings.sources
+        if parent_task:
+            work_policy = captured_work(self.runtime.conversations.teaching.get(key, parent_task))
+            caps = caps.model_copy(
+                update={
+                    "item_bytes": work_policy.source_item_bytes,
+                    "batch_bytes": work_policy.source_batch_bytes,
+                    "batch_items": work_policy.source_batch_items,
+                }
+            )
         superseded, additions, ids = [], [], []
         with self.store.lock, self.store.db(key) as db:
             old = db.execute(
@@ -465,6 +470,15 @@ class SourceService:
                 if old["digest"] != fingerprint(body):
                     fault("conflict", "Source batch idempotency mismatch")
                 return loads(old["data"])
+            from ..work_limits import check
+
+            check("source_batch_items", len(body["items"]), caps.batch_items, scope="source_intake")
+            check(
+                "source_batch_bytes",
+                sum(len(i["content"].encode()) for i in body["items"]),
+                caps.batch_bytes,
+                scope="source_intake",
+            )
             info = self.store.info(key)
             self.current(key, info["revision_id"])
             seen = set()
@@ -474,8 +488,7 @@ class SourceService:
                     fault("invalid_input", "One version per item per batch")
                 seen.add(identity[:2])
                 raw = item["content"].encode()
-                if len(raw) > caps.item_bytes:
-                    fault("invalid_limits", "Source item exceeds configured byte limit")
+                check("source_item_bytes", len(raw), caps.item_bytes, scope="source_intake")
                 previous = db.execute(
                     "SELECT * FROM source_versions WHERE source=? AND item=? AND version=?", identity
                 ).fetchone()
@@ -851,7 +864,11 @@ class SourceService:
                 "feed_run": feed_run,
                 "llm_policy": POLICY,
                 "capacity_policy": self.runtime.settings.values.capacity.captured(),
-                "max_claims": min(self.runtime.config.sources.max_claims_per_item, 100),
+                "max_claims": (
+                    captured_work(self.feeds.run(key, feed_run)).source_claims
+                    if feed_run
+                    else self.runtime.settings.sources.max_claims_per_item
+                ),
                 "body": body,
                 "status": "queued",
                 "source": source,
@@ -1040,7 +1057,7 @@ class SourceService:
             "purpose": item["body"]["purpose"],
             "job_id": item["id"],
             # Preserve legacy config while capturing the actual response-schema bound.
-            "max_claims": min(self.runtime.config.sources.max_claims_per_item, 100),
+            "max_claims": item.get("max_claims", min(self.runtime.config.sources.max_claims_per_item, 100)),
             "evidence_group": (item["permission"] or {}).get("evidence_group"),
         }
         if provider_text is not None:

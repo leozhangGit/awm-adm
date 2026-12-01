@@ -12,8 +12,11 @@ from ..contracts import ClosedModel, Identifier
 from ..sources.models import Projection
 from ..temporal_evidence.models import CatalogBatch
 from ..wire import decode
-from .diagnostics import PreparationError
+from ..work_limits import MATERIAL_REFERENCES, TEACH_MESSAGES
+from .coverage import Condition
+from .diagnostics import PreparationError, shared_mapping_error
 from .field_guidance import OBJECTIVE, annotate_bounds
+from .material_guidance import INPUTS, MATERIAL, SHARED_SCOPE
 from .models import Material
 from .readiness import Assessment
 from .source_guidance import BOUNDS, ENTITIES, KIND, NAMESPACE, SHARED, SYMBOL, UNIT, VALUES
@@ -54,7 +57,7 @@ class Header(ClosedModel):
 class WireChild(ClosedModel):
     kind: Literal["capability", "facts", "correction"]
     objective: str = Field(min_length=1, max_length=2000)
-    input_ids: list[Identifier] = Field(min_length=1, max_length=4)
+    input_ids: list[Identifier] = Field(min_length=1, max_length=TEACH_MESSAGES)
     interfaces: list[Header] = Field(max_length=32)
     material: Material | None
 
@@ -98,7 +101,7 @@ class WireReply(ClosedModel):
 
 class SelectedMaterial(ClosedModel):
     projection: Projection
-    material_ids: list[Identifier] = Field(min_length=1, max_length=36)
+    material_ids: list[Identifier] = Field(min_length=1, max_length=MATERIAL_REFERENCES)
 
 
 class SelectedChild(WireChild):
@@ -115,7 +118,7 @@ class SelectedReply(WireReply):
 
 
 class MaterialSelection(ClosedModel):
-    material_ids: list[Identifier] = Field(min_length=1, max_length=36)
+    material_ids: list[Identifier] = Field(min_length=1, max_length=MATERIAL_REFERENCES)
 
 
 class SharedChild(WireChild):
@@ -199,6 +202,50 @@ class ReaffirmingLegacyReply(Assessment):
     plan: ReaffirmingWirePlan | None
 
 
+COVERED_TEMPORAL_PROFILE = "awm-adm-teaching-reply/10"
+COVERED_LEGACY_PROFILE = "awm-adm-teaching-reply/11"
+
+
+class CoveredTemporalReply(ReaffirmingTemporalReply):
+    profile: Literal["awm-adm-teaching-reply/10"]
+    condition_coverage: list[Condition] = Field(max_length=256)
+
+
+class CoveredLegacyReply(ReaffirmingLegacyReply):
+    profile: Literal["awm-adm-teaching-reply/11"]
+    condition_coverage: list[Condition] = Field(max_length=256)
+
+
+MEASURED_TEMPORAL_PROFILE = "awm-adm-teaching-reply/12"
+MEASURED_LEGACY_PROFILE = "awm-adm-teaching-reply/13"
+
+
+class CapacityCandidate(ClosedModel):
+    types: list[TypeNode] = Field(max_length=128)
+    interfaces: list[Header] = Field(min_length=1, max_length=32)
+
+
+class Contrast(ClosedModel):
+    input_paths: list[str] = Field(min_length=1, max_length=32)
+    case_indices: list[int] = Field(min_length=2, max_length=2)
+
+
+class ReviewedCondition(Condition):
+    contrast: Contrast | None
+
+
+class MeasuredTemporalReply(CoveredTemporalReply):
+    profile: Literal["awm-adm-teaching-reply/12"]
+    capacity_candidate: CapacityCandidate | None
+    condition_coverage: list[ReviewedCondition] = Field(max_length=256)
+
+
+class MeasuredLegacyReply(CoveredLegacyReply):
+    profile: Literal["awm-adm-teaching-reply/13"]
+    capacity_candidate: CapacityCandidate | None
+    condition_coverage: list[ReviewedCondition] = Field(max_length=256)
+
+
 def expand_shared_projection(value, field="source_projection"):
     """Expand one explicit projection into the unchanged local child contract.
 
@@ -208,11 +255,11 @@ def expand_shared_projection(value, field="source_projection"):
     from copy import deepcopy
 
     projection = value.pop(field)
-    has_material = any(c["material"] is not None for c in value["children"])
-    if has_material and projection is None:
-        raise PreparationError("sources", "shared_projection_required")
-    if not has_material and projection is not None:
-        raise PreparationError("sources", "unused_shared_projection")
+    selected = [i for i, c in enumerate(value["children"]) if c["material"] is not None]
+    if selected and projection is None:
+        raise shared_mapping_error(field, selected)
+    if not selected and projection is not None:
+        raise shared_mapping_error(field, selected)
     for child in value["children"]:
         if child["material"] is not None:
             child["material"]["projection"] = deepcopy(projection)
@@ -225,10 +272,20 @@ def response_schema(
     temporal_evidence=False,
     assessed=False,
     reaffirmation=False,
+    coverage=False,
+    measured=False,
 ):
     """Inline the acyclic schema; limits and refinements remain local checks."""
     schema = (
-        ReaffirmingTemporalReply
+        MeasuredTemporalReply
+        if measured and temporal_evidence
+        else MeasuredLegacyReply
+        if measured
+        else CoveredTemporalReply
+        if coverage and temporal_evidence
+        else CoveredLegacyReply
+        if coverage
+        else ReaffirmingTemporalReply
         if reaffirmation and temporal_evidence
         else ReaffirmingLegacyReply
         if reaffirmation
@@ -267,6 +324,23 @@ def response_schema(
 
         result["properties"]["missing_information"]["description"] = INSTRUCTIONS
     plan = result["properties"]["plan"]["anyOf"][0]["properties"]
+    if reaffirmation:
+        from ..knowledge_guidance import REPRESENTATION
+
+        plan["kind"]["description"] = REPRESENTATION
+        child_fields = plan["children"]["items"]["properties"]
+        child_fields["input_ids"]["description"] = INPUTS
+        child_fields["material"]["description"] = MATERIAL
+        plan["children"]["items"]["properties"]["kind"]["description"] = (
+            "Representation, not adoption status: capability for finite executable behavior "
+            "(including observations), facts for scalar evidence, correction for revisions, "
+            "reaffirmation for unchanged accepted definitions. Preserve linked input provenance."
+        )
+        result["properties"]["unsupported_capabilities"]["description"] = (
+            "A concrete limit after considering both finite executable representations and scalar "
+            "evidence. Observation provenance alone does not rule out a capability. Missing essential "
+            "bounds or abstraction choices belong in missing_information; do not invent them."
+        )
     plan["children"]["items"]["properties"]["objective"]["description"] = OBJECTIVE
     if reaffirmation:
         plan["children"]["items"]["properties"]["reuse_symbols"]["description"] = (
@@ -277,7 +351,9 @@ def response_schema(
     if temporal_evidence:
         from ..temporal_evidence.guidance import ASSESSED_PREPARATION, INSTRUCTIONS, describe_scope
 
-        plan["evidence_scope"]["description"] = ASSESSED_PREPARATION if assessed else INSTRUCTIONS
+        plan["evidence_scope"]["description"] = (SHARED_SCOPE + " " if reaffirmation else "") + (
+            ASSESSED_PREPARATION if assessed or reaffirmation else INSTRUCTIONS
+        )
         catalog = plan["evidence_scope"]["anyOf"][0]["properties"]
         catalog["namespace"]["description"] = NAMESPACE
         catalog["entities"]["description"] = ENTITIES

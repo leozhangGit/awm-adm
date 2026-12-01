@@ -44,14 +44,14 @@ def check_growth(current, proposed, limit):
         raise CatalogCapacity(len(existing), len(future), len(existing & future), len(future), limit)
 
 
-def context_window(catalog, text):
+def context_window(catalog, text, *, max_bytes=262144):
     """Retrieval hint only. Never changes validation coverage or claims completeness."""
     from ..engine.artifacts import digest
     from ..runtime.protocol import dumps
 
     predicates = catalog["predicates"]
     fields = [f for f in ("predicates", "entities", "cells") if isinstance(catalog.get(f), list)]
-    if all(len(catalog[f]) <= CONTEXT_PREDICATES for f in fields) and len(dumps(catalog)) <= 262144:
+    if all(len(catalog[f]) <= CONTEXT_PREDICATES for f in fields) and len(dumps(catalog)) <= max_bytes:
         return catalog, {"complete": True, "total_predicates": len(predicates)}
     words = set(re.findall(r"[\w]+", text.casefold()))
 
@@ -60,7 +60,7 @@ def context_window(catalog, text):
         return (-len(words & terms), p["symbol"])
 
     selected = {k: v for k, v in catalog.items() if k not in fields}
-    used = len(dumps(selected)) + 4096
+    used = len(dumps(selected)) + min(4096, max_bytes // 4)
     counts = {}
     for field in fields:
         values = (
@@ -74,7 +74,7 @@ def context_window(catalog, text):
         selected[field] = []
         for value in values[:CONTEXT_PREDICATES]:
             size = len(dumps(value)) + 1
-            if used + size > 262144:
+            if used + size > max_bytes:
                 continue
             selected[field].append(value)
             used += size
@@ -108,7 +108,7 @@ def extraction_catalog(catalog, selected, *, external):
     return catalog
 
 
-def source_context(policy, text):
+def source_context(policy, text, *, max_bytes=262144):
     """Bound interpretation metadata; the complete pinned policy still checks publication."""
     from ..engine.artifacts import digest
     from ..runtime.protocol import dumps
@@ -116,18 +116,20 @@ def source_context(policy, text):
     result = dict(policy)
     projection = policy.get("projection")
     if projection:
-        result["projection"], result["catalog_selection"] = context_window(projection, text)
+        result["projection"], result["catalog_selection"] = context_window(
+            projection, text, max_bytes=max_bytes
+        )
     sources = policy.get("sources", [])
-    if len(sources) > CONTEXT_PREDICATES or len(dumps(sources)) > 262144:
+    if len(sources) > CONTEXT_PREDICATES or len(dumps(sources)) > max_bytes:
         words = set(re.findall(r"[\w]+", text.casefold()))
         ranked = sorted(
             sources,
             key=lambda p: (-len(words & set(re.findall(r"[\w]+", str(p).casefold()))), p["source_id"]),
         )
-        chosen, used = [], 4096
+        chosen, used = [], min(4096, max_bytes // 4)
         for source in ranked[:CONTEXT_PREDICATES]:
             size = len(dumps(source)) + 1
-            if used + size <= 262144:
+            if used + size <= max_bytes:
                 chosen.append(source)
                 used += size
         result["sources"] = chosen

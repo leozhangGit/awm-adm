@@ -1,0 +1,116 @@
+{
+  "$defs": {
+    "DiscoveryBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "profile": {
+          "const": "adm-capability-discovery/1",
+          "title": "Profile",
+          "type": "string"
+        },
+        "status": {
+          "const": "ready",
+          "title": "Status",
+          "type": "string"
+        },
+        "theory_root": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Theory Root",
+          "type": "string"
+        },
+        "support_root": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Support Root",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profile",
+        "status",
+        "theory_root",
+        "support_root"
+      ],
+      "title": "DiscoveryBinding",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "binding": {
+      "$ref": "#/$defs/DiscoveryBinding"
+    },
+    "scanned": {
+      "minimum": 0,
+      "title": "Scanned",
+      "type": "integer"
+    },
+    "matched": {
+      "minimum": 0,
+      "title": "Matched",
+      "type": "integer"
+    },
+    "selected": {
+      "maximum": 256,
+      "minimum": 0,
+      "title": "Selected",
+      "type": "integer"
+    },
+    "described": {
+      "maximum": 256,
+      "minimum": 0,
+      "title": "Described",
+      "type": "integer"
+    },
+    "descriptions_omitted": {
+      "default": 0,
+      "maximum": 256,
+      "minimum": 0,
+      "title": "Descriptions Omitted",
+      "type": "integer"
+    },
+    "omitted": {
+      "minimum": 0,
+      "title": "Omitted",
+      "type": "integer"
+    },
+    "dependencies_complete": {
+      "title": "Dependencies Complete",
+      "type": "boolean"
+    },
+    "missing_dependency_count": {
+      "minimum": 0,
+      "title": "Missing Dependency Count",
+      "type": "integer"
+    },
+    "omission_reason": {
+      "anyOf": [
+        {
+          "const": "count_or_byte_bound",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Omission Reason"
+    },
+    "meaning": {
+      "title": "Meaning",
+      "type": "string"
+    }
+  },
+  "required": [
+    "binding",
+    "scanned",
+    "matched",
+    "selected",
+    "described",
+    "omitted",
+    "dependencies_complete",
+    "missing_dependency_count",
+    "omission_reason",
+    "meaning"
+  ],
+  "title": "CapabilityDiscovery",
+  "type": "object"
+}

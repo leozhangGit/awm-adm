@@ -5,7 +5,7 @@ The plugin and service preserve what the user means to establish. Users express 
 | Intent | Treatment |
 | --- | --- |
 | Adopted decision or rule | Teach its conditions, scope and intended consequences as a checked capability. |
-| Sourced observation or report | Retain the original passage, attribution, units and time meaning; propose finite evidence under the appropriate catalog. |
+| Sourced observation or report | Retain the original passage, attribution and scope. Scalar observations use evidence catalogs; conditional observed behavior can use finite functions or transitions without becoming an adopted obligation. |
 | Explicitly adopted model premise | Retain the proposition and its model/scenario conditions. It may be an assertion within that scope, including a fictional model, without becoming an externally verified fact. |
 | Tentative suggestion or exploratory what-if | Discuss it or Ask about supported consequences. Do not silently save a new premise. |
 | Quotation or negation | Preserve that meaning and attribution. Do not promote it to a positive assertion. An attributed report requires a catalog describing the report itself. |
@@ -14,7 +14,17 @@ The current request and its explicitly linked clarification establish teaching i
 
 Clear teaching intent proceeds through the normal checks. Genuine ambiguity receives one focused question; an unsupported distinction remains unresolved. Neither the plugin nor the provider should relabel a rejected hypothetical, invent empirical support, rename a conflict or keep rephrasing until admission succeeds. A model-relative assertion must not silently merge into a series about the external world.
 
-Preparation, both source extraction formats, and outcome narration share model-neutral guidance. Fresh material-aware preparation records prompt `adm-teaching-preparation/22` with reply profile 8; preparation without a material manifest uses `/23` with reply profile 9. [Preparation readiness](PREPARATION_READINESS.md) separates missing-information questions from actual capability limits through a structured assessment; reaffirmation explicitly selects checked accepted definitions while acquisition/source validation remains mandatory. Provider descriptions state local field bounds, and concise objectives retain the full linked original teaching inputs for acquisition. Legacy and temporal extraction record `adm-source-extraction/5` and `/7`; Ask explanation records `adm-ask-explanation/5`, and Teach completion records `teaching-completion/6`. Retained work uses its captured schema/decoder and is not rewritten or retried because guidance changes.
+Preparation, both source extraction formats, and outcome narration share model-neutral guidance. Fresh material-aware preparation records prompt `adm-teaching-preparation/42` with reply profile 12; preparation without a material manifest uses `/43` with reply profile 13. [Preparation readiness](PREPARATION_READINESS.md) separates missing-information questions from actual capability limits through a structured assessment; reaffirmation explicitly selects checked accepted definitions while acquisition/source validation remains mandatory. Provider descriptions state local field bounds, and concise objectives retain the full linked original teaching inputs for acquisition. Legacy and temporal extraction record `adm-source-extraction/5` and `/7`; Ask explanation records `adm-ask-explanation/6`, and Teach completion records `teaching-completion/6`. Retained work uses its captured schema/decoder and is not rewritten or retried because guidance changes.
+
+## Provenance and representation
+
+Caller intent describes the basis of knowledge; a preparation child kind describes its representation. `capability` means locally executable finite behavior, not necessarily an adopted requirement. `facts` means scalar source evidence, not every possible observation. Local child-shape checks remain mandatory: facts require a source mapping and no executable interfaces; capabilities require interfaces.
+
+Linked `input_ids` retain caller inputs and their provenance for executable acquisition. The separate `material` selection requests scalar evidence extraction, not citation alone. Executable observations without extraction use null material and catalog while keeping those input links and observation intent. Actual extracted facts require an explicit mapping and exact source checks; a capability can deliberately combine both kinds of work. No mapping or adoption is inferred just because the request cites a source. See [preparation inputs and evidence](TEACHING.md#preparation-inputs-and-evidence).
+
+An observation can describe conditional behavior, exceptions, ordered states and outcomes. Preserve those relationships in supported finite definitions and carry the linked original inputs, source references, immutable source revision and inspection context into acquisition and portable teaching-intent evidence. Retaining a revision reference does not create a dedicated revision selector: when the answer depends on scope, that distinction must be represented explicitly in the model or clarified. Inspection time is not deployment time or ongoing validity. An observation about one revision does not impose an obligation on later revisions. Existing identities and explicit correction rules still apply; names or scopes must not be changed merely to bypass conflicts.
+
+Preparation considers both executable and scalar paths before proposing a representation limit. Missing essential bounds or abstraction choices require clarification. The provider must not invent a population limit, clamp inputs, omit exceptions, flatten behavior into labels, or publish a partial topic as complete. A bounded model of behavior is not a verified translation of source code or proof of external atomicity, recovery or actual execution. Linked references are attribution, not proof that this service fetched or tested the source.
 
 ## Queryable subject and provenance
 
@@ -41,3 +51,7 @@ Knowledge search includes `teaching_intent` on relevant declaration evidence and
 [Checked reaffirmation](REAFFIRMATION.md) retains exact accepted definitions and their prior evidence while recording the caller’s linked intent. It requires no acquisition call and is distinct from revising a rule.
 
 Reaffirmed declarations retain their earlier evidence and append the exact caller intent through normal checked publication. The definition/theory remains unchanged; support and revision may advance. No provider-generation evidence is fabricated for the local copy.
+
+## Described capabilities
+
+A compact capability description retains the input knowledge-intent roles without changing an observation into an adopted commitment. Its per-condition output meanings distinguish conditional obligations from proposed values; neither source fidelity nor actual satisfaction is inferred from a Boolean or a constant. Actual task-example checks remain limited interpreter observations with exact bindings. See [capability quality](CAPABILITY_QUALITY.md).

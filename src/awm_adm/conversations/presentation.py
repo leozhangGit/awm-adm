@@ -191,7 +191,7 @@ def outcome_label(body):
     return label
 
 
-def packet(context, request, *, question=None, user_turns=(), temporal_resolution=None):
+def packet(context, request, *, question=None, user_turns=(), temporal_resolution=None, capabilities=None):
     body = outcome(request)
     result = request.get("result")
     support = [result["result_id"] if result else request["request_id"]]
@@ -211,6 +211,33 @@ def packet(context, request, *, question=None, user_turns=(), temporal_resolutio
         value["selected_user_turns"] = list(user_turns)
     if temporal_resolution is not None:
         value["temporal_resolution"] = temporal_resolution
+    if capabilities:
+        query = body.get("query") or {}
+        used = set()
+
+        def walk(node):
+            if isinstance(node, dict):
+                if node.get("op") == "call" and isinstance(node.get("function"), str):
+                    used.add(node["function"])
+                for child in node.values():
+                    walk(child)
+            elif isinstance(node, list):
+                for child in node:
+                    walk(child)
+
+        walk(query)
+        selected = {s: capabilities[s] for s in sorted(used) if s in capabilities}
+        if selected:
+            extra = {
+                "descriptions": selected,
+                "input_origin": "supplied_query_arguments_not_authenticated_observations",
+                "authority": "interpretive_metadata_not_result_evidence",
+                "complete": set(selected) == used,
+            }
+            if len(dumps({**value, "capability_meaning": extra})) <= MAX_PACKET:
+                value["capability_meaning"] = extra
+            else:
+                value["capability_meaning_omitted"] = "packet_byte_bound"
     if len(dumps(value)) > MAX_PACKET:
         return None, body
     return {**value, "digest": fingerprint(value)}, body
@@ -228,7 +255,7 @@ def specification(value):
     }
     return {
         "name": "adm_ask_explanation",
-        "prompt_version": "adm-ask-explanation/5",
+        "prompt_version": "adm-ask-explanation/6",
         "schema": {
             "type": "object",
             "properties": fields,
@@ -241,6 +268,11 @@ sentences. For a successful Boolean question, lead with Yes or No and relate it
 to the supplied inputs. Use user_question and selected_user_turns only to resolve
 wording; the computed outcome is the sole authority for the answer. Do not invent
 an explanation of a rule whose definition or reasoning is absent from the packet.
+Capability descriptions are provider-proposed meanings, not extra checked results.
+Preserve their limits and input origins. Returning an obligation states a requirement;
+it does not establish that the obligation was satisfied. Caller-supplied judgments
+are inputs, not authenticated observations. Historical example checks are not proofs
+of source fidelity, present-world truth, or exhaustive behavioral equivalence.
 When value_metadata supplies a unit, express the answer with that checked unit
 and preserve its scale; do not convert or infer a unit from names or user wording.
 An explicit unitless label is known metadata. A null unit or absent metadata means

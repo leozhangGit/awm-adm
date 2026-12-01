@@ -4,6 +4,11 @@
 
 Scalable model capacity, exact retained knowledge and bounded access across the service, console and Codex plugin.
 
+- Captured function examples execute before publication; bounded checked mismatches can guide private construction repair. Portable capability descriptions retain meaning and historical checks without changing executable or proof semantics.
+- Description-aware discovery and additive workflow outcomes keep Ask, Teach, paged inspection and plugin reporting consistent. Initial measured representation repair shares the existing objective attempt budget.
+- Nested input meanings use checked record paths. Invalid imported descriptive metadata remains separate from executable knowledge; oversized optional descriptions yield to interface headers with explicit omissions.
+- Frozen task-suite comparisons preserve exact JSON types, including the distinction between Boolean and integer values.
+
 - Installation Settings controls accumulated registries, declarations, reachable artifacts, snapshot sizes, active queues and retained storage. New work captures its policy; lower growth limits preserve existing knowledge and permit unchanged or shrinking active counts.
 - Verified capacities include 65,536 entries per primary registry, 65,536 active declarations, 524,288 reachable artifacts and a 2 GiB snapshot payload. Counts, bytes, storage and reasoning budgets apply independently.
 - Owned schema 20 stores immutable canonical artifacts once per model and references them from exact revisions. Supported migrations preserve accepted knowledge, evidence, identities and history through checked staging and transactional cutover.

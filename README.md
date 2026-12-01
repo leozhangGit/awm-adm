@@ -14,6 +14,8 @@ Independent ownership, the learning/serving separation, forward/backward conflic
 
 **Release: 0.5.0 · MIT license · Supported Docker target: Linux ARM64**
 
+Accepted capabilities can carry [compact meaning and scope](docs/CAPABILITY_QUALITY.md). Prepared function examples execute before publication; portable descriptions and historical checks remain distinct from proof and real-world evidence. Ask/Teach expose [consistent workflow outcomes](docs/WORKFLOW_OUTCOMES.md) through the service, console and bundled plugin.
+
 ## The idea behind AWM-ADM
 
 I want AI systems to develop knowledge that stays explicit, inspectable and consistently usable over time. As an assistant takes on more work, it should be clear which rules it has accepted, what evidence supports them and how new information can change them.
@@ -64,7 +66,7 @@ For a trusted application in a separate container, use the opt-in [private Docke
 4. Open **Ask** to use accepted knowledge. Missing evidence stays unknown. Ask does not teach implicitly.
 5. Search **Model & evidence**, review **History**, or use **Settings** for mode changes and snapshots.
 
-The main **Settings** page, below Operations, controls shared provider token/timeout limits, accumulated model capacities and retained-storage budgets. Changes persist without a restart and apply to new work. See [service settings](docs/SETTINGS.md).
+The main **Settings** page, below Operations, controls shared provider token/timeout limits, learning attempts per objective, accumulated model capacities, retained storage, teaching/source working limits and local request budgets. Changes persist without a restart and apply to new work. Fixed representation and validation boundaries are shown separately. See [service settings](docs/SETTINGS.md).
 
 The [teaching example](examples/teaching/README.md) supplies a small equipment rule and dated history. See the [console guide](docs/CONSOLE.md) and [connection guide](docs/CONNECTION.md).
 

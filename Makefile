@@ -14,6 +14,7 @@ bootstrap:
 check: plugin-check
 	.venv/bin/ruff check src tests scripts
 	.venv/bin/ruff format --check src tests scripts
+	$(PY) scripts/export_capability_contracts.py --check
 	$(PY) scripts/check_boundaries.py
 	$(PY) scripts/check_public_release.py
 	$(PY) -m awm_adm check-config config/default.toml
@@ -37,6 +38,7 @@ build:
 	cd console && npm run build
 
 schemas:
+	$(PY) scripts/export_capability_contracts.py
 	$(PY) -m awm_adm schemas --output contracts/schemas
 	$(PY) scripts/export_openapi.py
 

@@ -122,3 +122,36 @@ test("Teach sends selected originals and an unchanged retry retains their identi
     [],
   );
 });
+
+test("retained partial and unknown workflow records take precedence over narration notes", () => {
+  const workflow = {
+    profile: "adm-workflow-outcome/1",
+    authority: "service_records",
+    status: "partially_succeeded",
+    continuation: "review_unfinished_objectives_before_fresh_request",
+    publication_count: 1,
+    objectives: { total: 2, accepted: 1, unresolved: 1, unattempted: 0 },
+    dispatch: { unknown: 0, complete: true },
+  };
+  assert.equal(
+    outcomeNote({ ...item("partial"), workflow_outcome: workflow }),
+    "Saved 1 of 2 objectives. Review the unfinished work before continuing.",
+  );
+  assert.match(
+    outcomeNote({
+      ...item("unknown"),
+      workflow_outcome: {
+        ...workflow,
+        dispatch: { unknown: 1, complete: true },
+      },
+    }) || "",
+    /uncertain/,
+  );
+  assert.equal(
+    outcomeNote({
+      ...item("legacy"),
+      workflow_outcome: { ...workflow, profile: "future" },
+    }),
+    null,
+  );
+});

@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from . import types as ty
 from .data import encode, name, shape, thaw
@@ -19,9 +20,30 @@ class Interpreter:
     def __init__(self, types, functions):
         self.types = types
         self.functions = functions
+        self._type_cache = None
+
+    def _seal_types(self):
+        """Called only for the receiver's deeply frozen model document.
+
+        Reuse successful type parsing/validation, never membership checks or
+        function outcomes. The bounded cache belongs to this immutable model;
+        it is not serialized or transferred to another revision.
+        """
+        self.types = MappingProxyType(dict(self.types))
+        self._type_cache = (self.types, {})
+        self._type_cache_work = 0
 
     def type(self, spec, budget):
         budget.tick()
+        cache = (
+            self._type_cache[1]
+            if self._type_cache is not None
+            and self._type_cache[0] is self.types
+            and isinstance(spec, MappingProxyType)
+            else None
+        )
+        if cache is not None and id(spec) in cache:
+            return cache[id(spec)][1]
 
         def resolve(symbol):
             if symbol not in self.types:
@@ -29,7 +51,13 @@ class Interpreter:
             return self.types[symbol]
 
         t = ty.parse(spec, resolve)
+        before = budget.used
         self.validate_type(t, budget)
+        cost = budget.used - before
+        if cache is not None and len(cache) < 1024 and self._type_cache_work + cost <= 8192:
+            # Keep the frozen spec alive: object ids must never be recycled.
+            cache[id(spec)] = (spec, t)
+            self._type_cache_work += cost
         return t
 
     def validate_type(self, t, budget):

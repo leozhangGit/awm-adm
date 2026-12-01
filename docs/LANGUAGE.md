@@ -63,3 +63,7 @@ All routes use `/api/v1/adms/{adm}` and the existing strict JSON and local-acces
 | `POST /interpretations/{id}/cancel` | Submit; fence later interpretation completion/execution. |
 
 Vocabulary, interpretation, execution and teaching events are durable per-ADM records under owned schema 20. Supported migrations preserve existing model revisions, requests, learning receipts and finite encodings. [OpenAPI](../contracts/openapi.json) describes exact inputs; [API](API.md) and [learning](LEARNING.md) define their authority and recovery contracts.
+
+## Description-aware discovery
+
+Accepted capability descriptions participate in deterministic lexical discovery alongside names and aliases. Exact symbols rank first. Description and dependency headers share existing count/byte ceilings; selection reports omissions and binds theory/support roots. A search miss or missing legacy description is not unsupported capability. Ask narration receives only bounded selected meanings, separately attributed from checked results and supplied observations. See [capability quality](CAPABILITY_QUALITY.md).

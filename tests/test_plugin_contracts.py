@@ -189,7 +189,7 @@ def test_partial_teach_keeps_success_and_does_not_claim_failed_objective(rig):
     pump(rt, key, uid, lambda _: has_ready(rt))
     reply(rt, definition())
     pump(rt, key, uid, lambda _: has_ready(rt))
-    for attempt in range(2):
+    for attempt in range(rt.settings.episode.max_calls):
         bad = definition()
         item = bad["result"]["definitions"].pop("math.double")
         item["body"] = {"op": "literal", "value": 9999}

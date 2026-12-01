@@ -11,7 +11,7 @@ from ..engine.structural import read_structure
 from ..runtime.protocol import RuntimeFault, dumps
 from .artifacts import REFERENCE, ArtifactRepository
 
-INDEX_VERSION = 4
+INDEX_VERSION = 5
 PAGE_BYTES = 524_288
 
 
@@ -93,6 +93,8 @@ def rebuild_steps(db, manifest_id, *, prepared=None):
         searchable = " ".join(
             row.get(k, "") for k in ("name", "label", "kind", "description", "excerpt")
         ).casefold()
+        if row.get("capability"):
+            searchable += " " + " ".join(d["purpose"] for d in row["capability"]["descriptions"]).casefold()
         raw = dumps(row)
         payload_id = digest(raw)
         db.execute("INSERT OR IGNORE INTO model_search_payloads VALUES(?,?)", (payload_id, raw))

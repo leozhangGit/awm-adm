@@ -8,6 +8,7 @@ from ..contracts import ClosedModel, Identifier
 from ..language.models import VocabularyBatch
 from ..sources.models import Projection, SourcePermission
 from ..temporal_evidence.models import CatalogBatch
+from ..work_limits import TEACH_MESSAGES
 
 
 class Material(ClosedModel):
@@ -32,7 +33,7 @@ class Material(ClosedModel):
 class Child(ClosedModel):
     kind: Literal["capability", "facts", "correction"]
     objective: str = Field(min_length=1, max_length=2000)
-    input_ids: list[Identifier] = Field(min_length=1, max_length=4)
+    input_ids: list[Identifier] = Field(min_length=1, max_length=TEACH_MESSAGES)
     interfaces: dict = Field(default_factory=dict, max_length=32)
     material: Material | None = None
 

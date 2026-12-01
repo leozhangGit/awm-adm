@@ -277,7 +277,11 @@ class Instance:
             status, model, report, _ = reconcile(row["envelope"], row["blobs"], base, current, mode, budget)
             if status == "accepted":
                 report["conformance"] = verify_policy(policy, model, previous=current, budget=budget)
-            budget.tick()
+            # An inner checker has already captured the first exhaustion site.
+            # There is no publication on this path; do not overwrite that report
+            # with a second tick while preparing the refusal receipt.
+            if status != "inconclusive":
+                budget.tick()
         except ResourceLimit as error:
             status, model, report = "inconclusive", None, {"error": error.as_dict(), "work": budget.used}
         except ADMError as error:
@@ -310,7 +314,8 @@ class Instance:
                         raise ResourceLimit("Theory version limit reached")
                     self._check_retention(blobs, extra=len(encode(decision)))
                 result = self._record({**row, "status": status, "decision": decision})
-                budget.tick()  # publication preparation consumes the same validation budget
+                if status != "inconclusive":
+                    budget.tick()  # publication preparation uses the validation budget
             except ResourceLimit as error:
                 status, model = "inconclusive", None
                 decision.update(theory_version=current.version, report={"error": error.as_dict()})

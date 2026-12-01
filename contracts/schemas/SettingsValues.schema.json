@@ -138,6 +138,146 @@
       },
       "title": "CapacityPolicy",
       "type": "object"
+    },
+    "RequestLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_duration_ms": {
+          "default": 10000,
+          "maximum": 3600000,
+          "minimum": 1,
+          "title": "Max Duration Ms",
+          "type": "integer"
+        },
+        "max_search_bytes": {
+          "default": 16000000,
+          "maximum": 256000000,
+          "minimum": 1,
+          "title": "Max Search Bytes",
+          "type": "integer"
+        },
+        "max_states": {
+          "default": 10000,
+          "maximum": 1000000,
+          "minimum": 1,
+          "title": "Max States",
+          "type": "integer"
+        },
+        "max_work": {
+          "default": 1000000,
+          "maximum": 100000000,
+          "minimum": 1,
+          "title": "Max Work",
+          "type": "integer"
+        }
+      },
+      "title": "RequestLimits",
+      "type": "object"
+    },
+    "WorkPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "acquisition_bytes": {
+          "default": 131072,
+          "maximum": 131072,
+          "minimum": 1024,
+          "title": "Acquisition Bytes",
+          "type": "integer"
+        },
+        "attachment_bytes": {
+          "default": 262144,
+          "maximum": 262144,
+          "minimum": 1,
+          "title": "Attachment Bytes",
+          "type": "integer"
+        },
+        "history_bytes": {
+          "default": 16384,
+          "maximum": 16384,
+          "minimum": 1024,
+          "title": "History Bytes",
+          "type": "integer"
+        },
+        "history_turns": {
+          "default": 6,
+          "maximum": 6,
+          "minimum": 1,
+          "title": "History Turns",
+          "type": "integer"
+        },
+        "model_count": {
+          "default": 10,
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Model Count",
+          "type": "integer"
+        },
+        "private_draft_bytes": {
+          "default": 262144,
+          "maximum": 262144,
+          "minimum": 1024,
+          "title": "Private Draft Bytes",
+          "type": "integer"
+        },
+        "source_batch_bytes": {
+          "default": 2097152,
+          "maximum": 2097152,
+          "minimum": 1,
+          "title": "Source Batch Bytes",
+          "type": "integer"
+        },
+        "source_batch_items": {
+          "default": 100,
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Source Batch Items",
+          "type": "integer"
+        },
+        "source_claims": {
+          "default": 100,
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Source Claims",
+          "type": "integer"
+        },
+        "source_item_bytes": {
+          "default": 262144,
+          "maximum": 2097152,
+          "minimum": 1,
+          "title": "Source Item Bytes",
+          "type": "integer"
+        },
+        "teach_input_bytes": {
+          "default": 131072,
+          "maximum": 131072,
+          "minimum": 1024,
+          "title": "Teach Input Bytes",
+          "type": "integer"
+        },
+        "teach_interfaces": {
+          "default": 32,
+          "maximum": 32,
+          "minimum": 1,
+          "title": "Teach Interfaces",
+          "type": "integer"
+        },
+        "teach_messages": {
+          "default": 8,
+          "maximum": 8,
+          "minimum": 1,
+          "title": "Teach Messages",
+          "type": "integer"
+        },
+        "teach_objectives": {
+          "default": 4,
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Teach Objectives",
+          "type": "integer"
+        }
+      },
+      "title": "WorkPolicy",
+      "type": "object"
     }
   },
   "$id": "urn:awm-adm:m0:SettingsValues",
@@ -162,8 +302,44 @@
       "title": "Catalog Predicate Limit",
       "type": "integer"
     },
+    "learning_attempts": {
+      "anyOf": [
+        {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Learning Attempts"
+    },
     "llm_call": {
       "$ref": "#/$defs/CallPolicy"
+    },
+    "local_request": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RequestLimits"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "model_work": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WorkPolicy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "title": "SettingsValues",

@@ -10,7 +10,7 @@ A checked task can contain separate capability and source children. Preparation 
 
 Extracted assertions must satisfy exact evidence references, typed values, units, temporal cells and source policy. An invalid assertion holds the whole item. Checked admission obeys receipt order, forward/backward precedence and independent requirements. Automatic checking is recorded as automatic Teach authority, not fabricated human review. Completion lists accepted and unresolved children separately.
 
-Retained originals survive reload and may be selected again. Removing a composer attachment does not delete its stored original. Identical re-upload deduplicates; a same-named changed file can propose a correction to its current source version. Upload alone does not activate the correction.
+Retained originals survive reload and may be selected again. The selector initially shows the newest 100 files; **Load more saved files** retrieves up to 100 older files per click without removing checked selections. `GET /api/v1/adms/{adm}/attachments?before={cursor}&limit=100` returns `items`, `has_more` and `next_cursor`; the stable descending sequence cursor avoids skips when a new upload arrives. Removing a composer attachment does not delete its stored original. Identical re-upload deduplicates; a same-named changed file can propose a correction to its current source version. Upload alone does not activate the correction.
 
 ## Managed push queues
 
@@ -28,7 +28,7 @@ Producers send `AppendInput` to `POST .../intake/{task}/push`: a durable idempot
 
 | Dimension | Bound |
 | --- | --- |
-| Original | 256 KiB UTF-8; supported `.md`, `.txt`, `.json`, `.jsonl`; no NUL or path-bearing filename |
+| Original | At most 256 KiB UTF-8, configurable in Settings; supported `.md`, `.txt`, `.json`, `.jsonl`; no NUL or path-bearing filename |
 | Retained uploads | Preserved originals and submission identities within retained-storage capacity; no lifetime 100/1,000-record ceiling |
 | Push | At most four items; ordinary HTTP and batch bounds apply |
 | Pending managed intake | 100 distinct originals / 8 MiB per model, including paused queues |

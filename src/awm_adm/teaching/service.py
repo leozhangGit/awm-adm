@@ -8,7 +8,9 @@ from ..learning.service import fault, fingerprint
 from ..llm_limits import captured_call
 from ..providers.wire import make_wire, provenance
 from ..runtime.protocol import RuntimeFault, dumps, loads
+from .construction_policy import PROFILE as CONSTRUCTION_PROFILE
 from .diagnostics import PreparationError
+from .feasibility import PROFILE as REPRESENTATION_PROFILE
 from .materials import manifest
 from .prompt import ASSESSED_PROMPT_FORMATS, NATIVE_PROMPT_VERSIONS, TEMPORAL_PROMPT_VERSIONS, specification
 from .provider_format import MATERIAL_PROFILE, PROFILE, SHARED_PROFILE, TEMPORAL_PROFILE
@@ -79,7 +81,8 @@ class Teaching:
                     candidate["status"] in {"needs_input", "unsupported"}
                     or (
                         candidate["status"] == "failed"
-                        and candidate.get("failure_code") == "invalid_preparation"
+                        and candidate.get("failure_code")
+                        in {"invalid_preparation", "capacity_exceeded", "representation_capacity_exceeded"}
                     )
                 )
                 and not candidate.get("execution")
@@ -95,11 +98,11 @@ class Teaching:
                 **({"attachments": self.s.intake.inputs(db, key, turn)} if turn["attachment_ids"] else {}),
             }
         )
-        if len(inputs) > 4 or len(dumps(inputs)) > 24576:
-            fault(
-                "needs_specification",
-                "Please restate the teaching request with its necessary details in one message",
-            )
+        from ..work_limits import captured, check
+
+        policy = captured(work)
+        check("linked_messages", len(inputs), policy.teach_messages)
+        check("retained_input_bytes", len(dumps(inputs)), policy.teach_input_bytes)
         task = {
             "profile": "awm-adm-teaching-task/2",
             "direct": True,
@@ -116,6 +119,11 @@ class Teaching:
             "llm_limits": work["llm_limits"],
             "catalog_predicate_limit": work.get("catalog_predicate_limit", 65_536),
             "episode_policy": work["episode_policy"],
+            "work_policy": policy.model_dump(),
+            "construction_profile": CONSTRUCTION_PROFILE,
+            "task_cases_profile": "adm-task-cases/1",
+            "representation_profile": REPRESENTATION_PROFILE,
+            "request_limits": work.get("request_limits", self.rt.config.request.model_dump()),
             "capacity_policy": work.get("capacity_policy"),
             "local_maintenance": work.get("local_maintenance"),
             "deadline_ms": work["deadline_ms"],
@@ -221,6 +229,8 @@ class Teaching:
                             "teaching_check",
                             provider_text=outcome.get("text", ""),
                             input_ids=[i["id"] for i in task["inputs"]],
+                            owner_inputs=task["inputs"],
+                            supplied_material=self.s.intake.disclosed(key, task),
                             material_manifest=task.get("material_manifest"),
                             reply_format=(
                                 ASSESSED_PROMPT_FORMATS[work["provenance"]["prompt_version"]]
@@ -238,11 +248,19 @@ class Teaching:
                                 in {"adm-teaching-preparation/1", "adm-teaching-preparation/2"}
                                 else "unsupported"
                             ),
+                            work_policy=task.get("work_policy"),
+                            construction_profile=task.get("construction_profile"),
+                            representation_profile=task.get("representation_profile"),
+                            defer_representation_capacity=bool(task.get("task_cases_profile"))
+                            and not task.get("initial_representation_repair"),
                         )
                         if "failure" in checked:
                             self.reject(key, work, task, checked)
                         else:
-                            self.complete(key, work, task, checked)
+                            from .initial_repair import handle
+
+                            if not handle(self, key, work, task, checked):
+                                self.complete(key, work, task, checked)
                         return True
                     except (RuntimeFault, ValueError, TypeError, KeyError) as error:
                         code = error.code if isinstance(error, RuntimeFault) else "invalid_preparation"
@@ -264,9 +282,23 @@ class Teaching:
             self.lock.release()
 
     def prepare(self, key, work):
+        from ..providers.context_budget import prepare
+
+        return prepare(work, lambda size: self._prepare(key, work, size))
+
+    def _prepare(self, key, work, context_bytes):
         task = self.get(key, work["preferences"]["task_id"])
-        checked = self.compute(key, work, "teaching_catalog")
-        spec = specification(task, checked["catalog"], checked["requirements"], self.rt.sources.policy(key))
+        checked = self.compute(key, work, "teaching_catalog", context_bytes=context_bytes)
+        spec = specification(
+            {**task, "context_bytes": context_bytes},
+            checked["catalog"],
+            checked["requirements"],
+            self.rt.sources.policy(key),
+        )
+        from .initial_repair import context as initial_context
+
+        if repair_context := initial_context(task):
+            spec["context"]["initial_representation_repair"] = repair_context
         work["temporal_context"] = spec["context"]["temporal_context"]
         spec["context"]["supplied_material"] = self.s.intake.disclosed(key, task)
         with self.store.lock:
@@ -274,6 +306,10 @@ class Teaching:
             conn = self.rt.interactions.connection_for(work, "task_preparation")
             limits = captured_call(work)
             raw, estimate = make_wire(conn, spec, limits["max_output_tokens"])
+            from ..learning.diagnostics import InputCapacityExceeded
+
+            if estimate > limits["max_input_tokens"]:
+                raise InputCapacityExceeded(estimate, limits["max_input_tokens"])
             if len(raw) > self.rt.config.server.max_body_bytes:
                 fault("resource_exhausted", "The teaching context is too large for one preparation")
             prov = provenance(spec, raw)
@@ -281,7 +317,8 @@ class Teaching:
                 {
                     "purpose": "task_preparation",
                     "conversation_work_id": work["id"],
-                    "operation_id": work["id"],
+                    "operation_id": work["id"]
+                    + ("-initial-representation-repair" if task.get("initial_representation_repair") else ""),
                     "base_revision": work["context"]["revision_id"],
                     "connection_id": conn["id"],
                     "connection_version": conn["version"],
@@ -307,9 +344,12 @@ class Teaching:
         # charges have their separate durable outcome; no second call is made.
         with self.store.lock:
             self.s.grant_valid({"adm": key, "conversation_work_id": work["id"]})
-            work["failure_code"] = "invalid_preparation"
+            code = checked["failure"]["code"]
+            if code not in {"capacity_exceeded", "representation_capacity_exceeded"}:
+                code = "invalid_preparation"
+            work["failure_code"] = code
             work["failure_diagnostics"] = checked["failure"]
-            self.stop(key, work, "failed", "invalid_preparation")
+            self.stop(key, work, "failed", code)
             self.s._finish(
                 key,
                 work,
@@ -353,11 +393,50 @@ class Teaching:
                 "plan": plan,
                 "vocabulary_profile": checked.get("vocabulary_profile"),
                 "interface_review": headers(plan),
+                **(
+                    {"representation_assessment": checked["representation_assessment"]}
+                    if "representation_assessment" in checked
+                    else {}
+                ),
+                **(
+                    {"condition_coverage": checked["condition_coverage"]}
+                    if "condition_coverage" in checked
+                    else {}
+                ),
                 "children": [
                     {
                         "id": task["id"] + f"-child-{i + 1}",
                         **child,
                         "acquisition_contract": contract,
+                        **(
+                            {"repair_components": checked["initial_repair_components"]}
+                            if checked.get("initial_repair_components")
+                            else {}
+                        ),
+                        **(
+                            {"task_cases_profile": task["task_cases_profile"]}
+                            if task.get("task_cases_profile")
+                            else {}
+                        ),
+                        **(
+                            {
+                                "condition_coverage": {
+                                    **checked["condition_coverage"],
+                                    "conditions": [
+                                        r
+                                        for r in checked["condition_coverage"]["conditions"]
+                                        if r["symbol"] in child["interfaces"]
+                                    ],
+                                }
+                            }
+                            if "condition_coverage" in checked
+                            else {}
+                        ),
+                        **(
+                            {"construction_profile": task["construction_profile"]}
+                            if task.get("construction_profile")
+                            else {}
+                        ),
                         "preserve_declarations": checked["preserve_declarations"][i],
                         **(
                             {"preservation_profile": checked["preservation_profile"]}
@@ -379,9 +458,16 @@ class Teaching:
                     )
                 ],
                 "repair_policy": {
-                    "max_attempts": 2,
+                    "component_interfaces": checked.get("preparation_review_profile")
+                    == "adm-preparation-review/1",
+                    "max_attempts": task["llm_limits"].get("learning_attempts", 2),
                     "automatic_retry_unknown": False,
                     "scope_expansion": False,
+                    "representation_repairs": 1
+                    if "condition_coverage" in checked and not task.get("initial_representation_repair")
+                    else 0,
+                    "initial_representation_calls": 1 if task.get("initial_representation_repair") else 0,
+                    "repair_calls_share_objective_attempts": True,
                 },
                 "owner_requirements_digest": checked["owner_requirements_digest"],
                 "requirements_authority": "uninstalled_proposal",

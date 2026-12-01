@@ -36,7 +36,7 @@
               "type": "string",
               "description": "Local limits: 1 to 128 characters."
             },
-            "description": "Local limits: 1 to 4 items."
+            "description": "Local limits: 1 to 8 items."
           },
           "subject": {
             "type": "string",
@@ -77,7 +77,7 @@
               "type": "string",
               "description": "Local limits: 1 to 128 characters."
             },
-            "description": "Local limits: 1 to 4 items."
+            "description": "Local limits: 1 to 8 items."
           },
           "requested_capability": {
             "type": "string",
@@ -96,7 +96,7 @@
         ],
         "additionalProperties": false
       },
-      "description": "Local limits: at most 4 items."
+      "description": "A concrete limit after considering both finite executable representations and scalar evidence. Observation provenance alone does not rule out a capability. Missing essential bounds or abstraction choices belong in missing_information; do not invent them. Local limits: at most 4 items."
     },
     "question": {
       "anyOf": [
@@ -122,7 +122,8 @@
                 "correction",
                 "reaffirmation",
                 "mixed"
-              ]
+              ],
+              "description": "Knowledge provenance and representation are independent choices.\nAn observation describes what supplied material supports; an adopted rule states\nan intended obligation. Either may have conditional structure. Choosing a capability\ndoes not turn an observation into an adopted rule, certify an implementation, or\nauthorize an external action. Preserve each input's knowledge_intent and basis;\nnever relabel an observation as adopted merely to obtain executable definitions.\n\nChoose representation from the questions and relationships to preserve. Scalar\nsubject/property values with temporal scope belong in source facts. Conditional\nbehavior may use supported finite functions, assertions or transitions, including\nbehavior described by inspected material. Use typed inputs, outputs, state and\nguards to retain conditions, ordering, exceptions and outcomes rather than hiding\nthem only in prose or treating one scalar value as a complete behavior model.\nMixed material can need both representations; facts children still have no\nexecutable interfaces, while capability children require checked interfaces.\n\nRetain the original source references, attribution, inspection context and bounded\nscope in linked inputs and the objective. An immutable source revision is the\nscope of that observation, not a deployment time, ongoing validity or an obligation\non later revisions. If scope changes the computed answer, represent the relevant\ndistinction in supported types/interfaces or clarify it; provenance text alone\ndoes not implement a scope selector. Preserve accepted semantic identities and\nthe ordinary explicit correction/dependency rules; never invent a new identity\nto bypass a conflict. Separate observed behavior from proposed future behavior.\n\nBefore declaring unsupported_representation, consider both the finite capability\npath and the scalar evidence path. Name the exact relationship neither can retain;\na scalar catalog limitation alone does not establish a limitation of the whole\nADM. Use only supported finite types and operations. Do not invent a population\nbound, clamp inputs, erase an exception or claim that a finite abstraction is an\nexact implementation. Clarify missing essential bounds or abstraction choices.\nAn agreed abstraction must preserve its assumptions and excluded cases. Neither\nobservational provenance nor a typed transition proves real execution, atomicity,\neventual recovery, or fidelity to external systems. A truly unsupported objective\nstays unresolved. Do not publish a partial topic while claiming complete coverage.\n"
             },
             "summary": {
               "type": "string",
@@ -258,7 +259,8 @@
                       "facts",
                       "correction",
                       "reaffirmation"
-                    ]
+                    ],
+                    "description": "Representation, not adoption status: capability for finite executable behavior (including observations), facts for scalar evidence, correction for revisions, reaffirmation for unchanged accepted definitions. Preserve linked input provenance."
                   },
                   "objective": {
                     "type": "string",
@@ -270,7 +272,7 @@
                       "type": "string",
                       "description": "Local limits: 1 to 128 characters."
                     },
-                    "description": "Local limits: 1 to 4 items."
+                    "description": "Exact teaching input IDs linking the original request and clarifications. These retain caller intent, supplied source references and scope for acquisition and teaching-intent provenance. Referencing an input does not request scalar fact extraction or certify its truth. Local limits: 1 to 8 items."
                   },
                   "interfaces": {
                     "type": "array",
@@ -552,7 +554,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Source extraction work, not a generic citation or provenance field. Use null when this child only constructs executable behavior from linked inputs or reaffirms accepted definitions. An observed function or transition can retain observation provenance through input_ids without selecting material. Select material only when this child also needs scalar evidence extraction, with its required explicit mapping. Do not omit requested facts or fabricate a mapping just to attach provenance. Facts children require material; a capability may intentionally combine executable construction and mapped extraction."
                   },
                   "reuse_symbols": {
                     "type": "array",

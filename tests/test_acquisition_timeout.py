@@ -58,7 +58,7 @@ def test_automatic_teach_uses_acquisition_cap_and_remaining_parent_deadline(
     key, uid = preparation(rt, gw)
     t = task(rt, key, uid)
     now = rt.conversations.now()
-    assert 0 < t["execution"]["deadline_ms"] - now <= 4 * (60000 + cap) + 60000 + 900000
+    assert 0 < t["execution"]["deadline_ms"] - now <= 5 * (60000 + cap) + 60000 + 900000
     monkeypatch.setattr(rt.conversations, "now", lambda: now)
     t["execution"]["deadline_ms"] = now + parent_remaining
     rt.conversations.teaching.execution.persist(key, t)
@@ -66,8 +66,8 @@ def test_automatic_teach_uses_acquisition_cap_and_remaining_parent_deadline(
     step = task(rt, key, uid)["execution"]["steps"][0]
     saved = rt.learning.episode(key, step["episode_id"])
     assert saved["body"]["call_limits"]["max_duration_ms"] == min(cap, parent_remaining)
-    assert saved["body"]["limits"]["max_duration_ms"] == min(2 * (60000 + cap) + 60000, parent_remaining)
-    assert saved["body"]["limits"]["max_calls"] == 2
+    assert saved["body"]["limits"]["max_duration_ms"] == min(3 * (60000 + cap) + 60000, parent_remaining)
+    assert saved["body"]["limits"]["max_calls"] == 3
     assert saved["body"]["call_limits"]["max_output_tokens"] == 32768
     job = rt.learning.claim()
     assert job["timeout_ms"] == min(cap, parent_remaining)

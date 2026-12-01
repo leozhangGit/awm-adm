@@ -212,3 +212,50 @@ def assessed_reply(reply, input_ids, *, temporal=True):
             }
         ]
     return reply
+
+
+def covered_reply(reply, inputs, *, temporal=True):
+    """Author minimal trace metadata for legacy test fixtures, not production repair."""
+    reply = deepcopy(reply)
+    reply["profile"] = "awm-adm-teaching-reply/10" if temporal else "awm-adm-teaching-reply/11"
+    if "condition_coverage" not in reply:
+        by_id = {i["id"]: i["text"] for i in inputs}
+        reply["condition_coverage"] = [
+            {
+                "symbol": h["symbol"],
+                "input_id": child["input_ids"][0],
+                "material_id": None,
+                "source_quote": by_id.get(child["input_ids"][0], "fixture")[:100],
+                "condition": "Authored fixture scope",
+                "mapping": "unconditional",
+                "input_paths": [],
+                "dependencies": [],
+                "result_meaning": "Fixture result; no independent assurance.",
+                "cases": [],
+            }
+            for child in (reply.get("plan") or {}).get("children", [])
+            for h in child["interfaces"]
+        ]
+    return reply
+
+
+def measured_reply(reply, *, temporal=True):
+    """Explicit test authoring for current replies; no runtime coercion."""
+    reply = deepcopy(reply)
+    reply["profile"] = "awm-adm-teaching-reply/12" if temporal else "awm-adm-teaching-reply/13"
+    reply.setdefault("capacity_candidate", None)
+    for row in reply["condition_coverage"]:
+        if "contrast" in row:
+            continue
+        row["contrast"] = None
+        if row["mapping"] == "input" and len(row["cases"]) >= 2:
+            values = [loads(c["inputs_json"].encode()) for c in row["cases"][:2]]
+            paths = []
+            for path in row["input_paths"]:
+                nodes = values
+                for part in path.split("/"):
+                    nodes = [node.get(part) for node in nodes]
+                if nodes[0] != nodes[1]:
+                    paths.append(path)
+            row["contrast"] = {"input_paths": paths, "case_indices": [0, 1]}
+    return reply

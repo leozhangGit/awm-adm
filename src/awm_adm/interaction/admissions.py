@@ -24,6 +24,8 @@ class AdmissionView(ClosedModel):
     effects: dict | None = None
     changes_url: str | None = None
     evidence: list[str] = Field(default_factory=list)
+    task_case_check: dict | None = None
+    capability_metadata: dict | None = None
 
 
 def admissions(store, key, execution):
@@ -52,6 +54,9 @@ def admissions(store, key, execution):
                 decision = data.get("decision") or {}
                 report = decision.get("report") or {}
                 error = report.get("error") or {}
+                from ..learning.diagnostics import admission_capacity
+
+                capacity = admission_capacity(report)
                 context = error.get("context") or {}
                 classification = "unresolved"
                 if row["status"] == "accepted":
@@ -62,7 +67,7 @@ def admissions(store, key, execution):
                     and error.get("code") == "admission_rejected"
                 ):
                     classification = "preservation_conflict"
-                elif error.get("code") == "conformance_failed" or (
+                elif error.get("code") in {"conformance_failed", "task_case_mismatch"} or (
                     error.get("code") == "admission_rejected"
                     and all(k in context for k in ("evidence", "expression", "expected", "actual"))
                 ):
@@ -80,13 +85,32 @@ def admissions(store, key, execution):
                         accepted_revision=data.get("accepted_revision"),
                         decision_context=data.get("decision_context"),
                         accepted_context=data.get("accepted_context"),
-                        diagnostic=error or data.get("diagnostic"),
+                        diagnostic=capacity or error or data.get("diagnostic"),
                         effects=data.get("effects") if classification == "accepted" else None,
                         changes_url=f"/api/v1/adms/{key}/candidates/{row['id']}/changes"
                         if classification == "accepted"
                         and data.get("accepted_revision")
                         and data.get("decision_revision")
                         else None,
+                        task_case_check={
+                            k: v
+                            for k, v in data["task_case_check"].items()
+                            if k
+                            in {
+                                "profile",
+                                "authority",
+                                "status",
+                                "complete",
+                                "executed",
+                                "total",
+                                "work",
+                                "suite_digest",
+                                "semantic_scope_verified",
+                            }
+                        }
+                        if data.get("task_case_check")
+                        else None,
+                        capability_metadata=data.get("capability_metadata"),
                         evidence=report.get("evidence", []) if classification == "accepted" else [],
                     ).model_dump()
                 )

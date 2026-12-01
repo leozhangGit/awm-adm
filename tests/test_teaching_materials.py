@@ -181,11 +181,11 @@ def test_lineage_limit_does_not_silently_drop_original_inputs(rig):
     key = rt.create("Bounded context")["id"]
     recorded(rt, gw, {})
     task = clarification(rt, key, "Retain this original observation.", status="unsupported")
-    for _ in range(3):
+    for _ in range(7):
         task = clarification(rt, key, "More supplied meaning.", reply_to=task["id"], status="unsupported")
-    with pytest.raises(RuntimeFault, match="restate"):
+    with pytest.raises(RuntimeFault, match="Linked messages"):
         rt.interactions.submit(key, "teach", {"text": "One more detail", "reply_to": task["id"]})
-    assert len(rt.conversations.teaching.get(key, task["id"])["inputs"]) == 4
+    assert len(rt.conversations.teaching.get(key, task["id"])["inputs"]) == 8
 
 
 def test_restart_preserves_lineage_and_new_request_does_not_inherit_it(rig):
@@ -234,7 +234,7 @@ def test_current_wire_contract_is_closed_published_and_model_neutral():
     spec = specification(
         {"objective": "Supplied observations", "inputs": [], "material_manifest": {"entries": []}}, {}, {}, {}
     )
-    assert spec["prompt_version"] == "adm-teaching-preparation/22"
+    assert spec["prompt_version"] == "adm-teaching-preparation/42"
     assert response_schema(shared_projection=True) == json.loads(
         (Path(__file__).parents[1] / "contracts/teaching-shared-reply.schema.json").read_text()
     )

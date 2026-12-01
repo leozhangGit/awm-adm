@@ -43,8 +43,8 @@ def test_large_teach_reaches_acquisition_and_checked_publication_with_new_defaul
     step = task(rt, key, uid)["execution"]["steps"][0]
     ep = rt.learning.episode(key, step["episode_id"])
     assert ep["body"]["call_limits"]["max_input_tokens"] == 256000
-    assert ep["body"]["limits"]["max_input_tokens"] == 512000
-    assert ep["body"]["limits"]["max_calls"] == 2
+    assert ep["body"]["limits"]["max_input_tokens"] == 768000
+    assert ep["body"]["limits"]["max_calls"] == 3
     with rt.store.db() as db:
         grant = loads(db.execute("SELECT body FROM grants WHERE id=?", (ep["grant_id"],)).fetchone()[0])
     assert 32000 < grant["input_estimate"] < 128000
@@ -56,7 +56,8 @@ def test_large_teach_reaches_acquisition_and_checked_publication_with_new_defaul
     assert "math.double" in rt.query(key, {"op": "capabilities"})["result"]["value"]["declarations"]
 
 
-@pytest.mark.parametrize("cap", [64000, 128000, 256000])
+# Each setup must fit the current full preparation schema; this test isolates acquisition.
+@pytest.mark.parametrize("cap", [96000, 128000, 256000])
 def test_oversize_learning_keeps_diagnostics_through_episode_api_and_chat(rig, monkeypatch, cap):
     rt, gw = rig
     config = rt.config.model_dump()

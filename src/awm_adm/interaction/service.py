@@ -3,8 +3,9 @@
 from uuid import uuid4
 
 from ..learning.service import fault, fingerprint
-from ..llm_limits import MAX_TEACH_CALLS, capture
+from ..llm_limits import capture, teaching_max_calls
 from ..runtime.protocol import dumps, loads
+from ..work_limits import ASK_MESSAGES
 from .models import DirectMessage, DirectTeach
 
 
@@ -49,7 +50,13 @@ class Interactions:
                 "historical_lookup": True,
                 "snapshot_history": True,
             }
-            profile = capture(self.rt.settings.call, 2 if channel == "ask" else MAX_TEACH_CALLS)
+            policy = self.rt.settings.values.model_work
+            attempts = self.rt.settings.episode.max_calls
+            profile = capture(
+                self.rt.settings.call,
+                2 if channel == "ask" else teaching_max_calls(policy.teach_objectives, attempts),
+                learning_attempts=attempts if channel == "teach" else None,
+            )
             uid, cid = str(uuid4()), str(uuid4())
             with self.store.db(key) as db, self.store.transaction(db):
                 from ..capacity.queues import check
@@ -79,9 +86,9 @@ class Interactions:
                     selected = [
                         *previous.get("selected_context", []),
                         {"id": previous["turn_id"], "text": previous["text"]},
-                    ][-6:]
+                    ][-policy.history_turns :]
                     # Older words explain the reference; current accepted knowledge supplies premises.
-                    while len(dumps(selected)) > 16384:
+                    while len(dumps(selected)) > policy.history_bytes:
                         selected.pop(0)
                     row = db.execute(
                         "SELECT body FROM chat_questions WHERE conversation=? AND status='pending'",
@@ -136,7 +143,9 @@ class Interactions:
                     "llm_limits": profile,
                     "catalog_predicate_limit": self.rt.settings.values.catalog_predicate_limit,
                     "capacity_policy": self.rt.settings.values.capacity.captured(),
-                    "episode_policy": self.rt.config.learning.episode.model_dump(),
+                    "episode_policy": self.rt.settings.episode.model_dump(),
+                    "work_policy": policy.model_dump(),
+                    "request_limits": self.rt.limits(),
                     "depth": question["depth"] + 1 if question else 0,
                     "links": [],
                 }
@@ -145,8 +154,14 @@ class Interactions:
 
                 work["local_maintenance"] = capture_local(uid, key, context, self.rt.settings.values.capacity)
                 work["deadline_ms"] += MAINTENANCE_SECONDS * 1000
-                if work["depth"] >= 4:
-                    fault("needs_specification", "Please restate the full request with the missing details")
+                from ..work_limits import check as check_work
+
+                check_work(
+                    "linked_messages",
+                    work["depth"] + 1,
+                    policy.teach_messages if channel == "teach" else ASK_MESSAGES,
+                    scope="clarification" if channel == "teach" else "ask_clarification",
+                )
                 if channel == "teach":
                     if body.get("knowledge_intent") is not None:
                         work["knowledge_intent"] = body["knowledge_intent"]
@@ -257,18 +272,28 @@ class Interactions:
                 result["explanation"] = run["narration"]["explanation"]
                 result["outcome_text"] = result["reply"]
             summary = run.get("summary") or {}
+            from ..teaching.repair_history import diagnostic as repair_diagnostic
+
             learning_failures = [
                 {
                     "objective_id": step["id"],
                     "episode_id": step.get("episode_id"),
                     "reason": step.get("reason"),
-                    "diagnostic": step["failure_diagnostics"],
+                    "diagnostic": repair_diagnostic(run, step),
                 }
                 for step in run.get("steps", [])
                 if step.get("failure_diagnostics")
             ]
             if learning_failures:
-                result["failure_code"] = result["failure_code"] or learning_failures[0]["reason"]
+                result["failure_code"] = (
+                    result["failure_code"]
+                    or (
+                        "resource_exhausted"
+                        if learning_failures[0]["diagnostic"].get("code") == "resource_exhausted"
+                        else None
+                    )
+                    or learning_failures[0]["reason"]
+                )
                 result["failure_diagnostics"] = {
                     "stage": "learning",
                     "code": "learning_failed",
@@ -335,6 +360,15 @@ class Interactions:
 
             result["outcome_label"] = outcome_label(result["outcome"])
 
+        from .outcomes import provider_state, summarize
+
+        result["workflow_outcome"] = summarize(
+            key,
+            result,
+            work,
+            task,
+            provider_state(self.store, key, uid, complete=bool(work.get("llm_limits"))),
+        )
         return result
 
     def cancel(self, key, uid, principal):

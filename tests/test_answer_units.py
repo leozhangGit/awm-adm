@@ -167,7 +167,7 @@ def test_unit_guidance_is_model_neutral_with_unchanged_reply_schema():
     for wire in wires:
         wire.pop("model")
     assert wires[0] == wires[1]
-    assert spec["prompt_version"] == "adm-ask-explanation/5"
+    assert spec["prompt_version"] == "adm-ask-explanation/6"
     assert "does not mean the value is" in spec["instructions"]
     assert list(spec["schema"]["properties"]) == [
         "packet_digest",

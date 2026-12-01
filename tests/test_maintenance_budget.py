@@ -122,7 +122,8 @@ def test_child_capacity_diagnostic_exposes_only_fixed_reason_and_accounting(runt
         )
     assert failure.value.code == "resource_exhausted"
     details = failure.value.local_diagnostic
-    assert set(details) == {"reason", "work", "elapsed_ms"}
+    assert set(details) == {"reason", "work", "elapsed_ms", "work_limit", "time_limit_ms", "exhausted"}
+    assert details["work_limit"] == 1 and details["exhausted"] == ["work"]
     assert details["reason"] == "local_budget" and details["work"] > 1
     assert details["elapsed_ms"] >= 0
 

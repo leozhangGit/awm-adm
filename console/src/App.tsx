@@ -6,7 +6,7 @@ import {
   exportTransfer,
   importTransfer,
 } from "./snapshots.ts";
-import type { Adm, Json, Limits, Model, Operation, System } from "./types.ts";
+import type { Adm, Json, Limits, Operation, System } from "./types.ts";
 import { short } from "./types.ts";
 import { Badge, CopyButton, Notice } from "./components.tsx";
 import { Connections } from "./Connections.tsx";
@@ -139,7 +139,7 @@ function ModelList({ adms }: { adms: Adm[] }) {
   );
 }
 
-function Instance({
+export function Instance({
   adm,
   route,
   onChanged,
@@ -156,20 +156,7 @@ function Instance({
   exportSnapshot: () => void;
   clone: () => void;
 }) {
-  const [model, setModel] = useState<Model | null>(null),
-    [error, setError] = useState(""),
-    [stream, setStream] = useState("Connecting to updates");
-  useEffect(() => {
-    const c = new AbortController();
-    setModel(null);
-    setError("");
-    api<Model>(`/adms/${adm.id}/model`, { signal: c.signal })
-      .then(setModel)
-      .catch((e) => {
-        if (!c.signal.aborted) setError(e.message);
-      });
-    return () => c.abort();
-  }, [adm.id, adm.revision_id]);
+  const [stream, setStream] = useState("Connecting to updates");
   useEffect(() => {
     const c = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -230,7 +217,6 @@ function Instance({
           </button>
         ))}
       </nav>
-      {error && <Notice error>{error}</Notice>}
       {adm.archived && (
         <Notice>
           This ADM is archived. Historical results, accepted knowledge and
@@ -243,10 +229,8 @@ function Instance({
           adm={adm}
           channel={route.tab as "ask" | "teach"}
         />
-      ) : !model ? (
-        <Notice>Loading accepted model…</Notice>
       ) : route.tab === "model" ? (
-        <Knowledge adm={adm} model={model} />
+        <Knowledge key={adm.id} adm={adm} />
       ) : route.tab === "settings" ? (
         <Settings {...{ adm, onChanged, busy, run, exportSnapshot, clone }} />
       ) : route.tab === "history" ? (

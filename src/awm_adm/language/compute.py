@@ -23,12 +23,17 @@ def compute(task, budget):
         metadata, omitted = validate_vocabulary(model, task["vocabulary"], budget), []
     else:
         metadata, omitted = effective_vocabulary(model, task["vocabulary"], budget)
+    from ..teaching.capabilities import index as capability_index
+
+    cap_index = capability_index(checked, budget)
     cat = catalog(
         model,
         metadata,
         budget,
         utterance=task.get("catalog_utterance", task.get("utterance", "")),
         selection=task.get("catalog_selection"),
+        max_bytes=task.get("context_bytes", 262144),
+        capabilities=cap_index,
     )
     result = {"catalog": cat, "vocabulary_omissions": omitted, "work": budget.used}
     if task["operation"] == "language_reconcile_vocabulary":
@@ -46,7 +51,12 @@ def compute(task, budget):
         from ..conversations.history import snapshot_metadata
 
         if "catalog_utterance" in task:
-            profiles, selection = snapshot_metadata(checked, budget, utterance=task["catalog_utterance"])
+            profiles, selection = snapshot_metadata(
+                checked,
+                budget,
+                utterance=task["catalog_utterance"],
+                max_bytes=task.get("context_bytes", 32768),
+            )
             return {
                 **result,
                 "accepted_fact_projections": profiles,

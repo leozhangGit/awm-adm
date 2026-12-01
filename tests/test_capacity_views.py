@@ -104,6 +104,37 @@ def test_public_pages_and_artifact_bytes_are_revision_scoped(app_runtime, monkey
     assert c.get(f"/api/v1/adms/{key}/artifacts/sha256:" + ("0" * 64)).status_code == 404
 
 
+def test_console_metadata_and_tab_reads_do_not_resolve_whole_snapshots(app_runtime, monkeypatch):
+    from awm_adm.capacity.artifacts import ArtifactRepository
+
+    from .test_application import client
+
+    rt = app_runtime
+    key = tank(rt)
+    before = rt.store.info(key)
+    usage = rt.learning.usage()
+    monkeypatch.setattr(ArtifactRepository, "resolve", lambda *args: pytest.fail("Whole snapshot read"))
+    with client(rt) as c:
+        assert c.get(f"/api/v1/adms/{key}").json() == before
+        assert key in {m["id"] for m in c.get("/api/v1/adms").json()["items"]}
+        for suffix in ("activity", "capacity", "attachments"):
+            response = c.get(f"/api/v1/adms/{key}/{suffix}")
+            assert response.status_code == 200, response.text
+        all_knowledge = c.get(f"/api/v1/adms/{key}/knowledge?query=&limit=30").json()
+        assert all_knowledge["total"] > 0
+        assert all_knowledge["items"]
+        first = c.get(f"/api/v1/adms/{key}/knowledge?kind=declaration&limit=1").json()
+        assert first["revision_id"] == before["revision_id"]
+        assert first["next_cursor"] == 1
+        second = c.get(
+            f"/api/v1/adms/{key}/knowledge?kind=declaration&limit=1&after=1&revision={first['revision_id']}"
+        ).json()
+        assert second["revision_id"] == first["revision_id"]
+        assert second["items"][0]["id"] != first["items"][0]["id"]
+    assert rt.store.info(key) == before
+    assert rt.learning.usage() == usage
+
+
 def test_mode_history_is_not_a_queue_and_reuses_exact_artifacts(app_runtime, monkeypatch):
     from awm_adm.capacity.artifacts import ArtifactRepository
 

@@ -171,7 +171,7 @@ def test_preservation_never_accepts_provider_rewrite_or_invalid_dependent(rig, k
     rt.store.change(key, rt.store.info(key)["policy_epoch"], mode="forward")
     before = rt.store.info(key)
     key, uid = preparation(rt, gw, key, mutate=correction)
-    for _ in range(2):
+    for _ in range(rt.settings.episode.max_calls):
         pump(rt, key, uid, lambda _: has_ready(rt))
         reply(rt, update(tamper=kind == "provider_rewrite", invariant=kind == "invalid_preserved_assertion"))
     final = finish_explanation(rt, key, uid)

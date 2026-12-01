@@ -89,6 +89,44 @@ class TransportTests(unittest.TestCase):
                     self.assertEqual(error.exception.code, expected)
                     self.assertNotIn("private server detail", error.exception.summary)
                     self.assertEqual(len(seen), count + 1)  # No recovery submission or hidden retry.
+            response.update(
+                status=422,
+                body={
+                    "code": "capacity_exceeded",
+                    "details": {
+                        "resource": "retained_input_bytes",
+                        "required": 131073,
+                        "limit": 131072,
+                        "message": "private source content",
+                    },
+                },
+            )
+            with self.assertRaises(Problem) as error:
+                c.system()
+            self.assertIn("131,073", error.exception.summary)
+            self.assertIn("131,072", error.exception.summary)
+            self.assertNotIn("private source", error.exception.summary)
+            response["body"]["details"]["required"] = "private source content"
+            with self.assertRaises(Problem) as error:
+                c.system()
+            self.assertNotIn("private source", error.exception.summary)
+            for malformed in (["private source"], {"private source": True}):
+                response["body"]["details"]["resource"] = malformed
+                with self.assertRaises(Problem) as error:
+                    c.system()
+                self.assertEqual(error.exception.code, "capacity_exceeded")
+                self.assertNotIn("private source", error.exception.summary)
+            response["body"]["details"] = {
+                "resource": "linked_messages",
+                "scope": "ask_clarification",
+                "required": 5,
+                "limit": 4,
+            }
+            with self.assertRaises(Problem) as error:
+                c.system()
+            self.assertIn("Restate the complete question", error.exception.summary)
+            self.assertIn("changing the Teach setting does not change this bound", error.exception.summary)
+            self.assertNotIn("Review Settings", error.exception.summary)
         finally:
             server.shutdown()
             server.server_close()

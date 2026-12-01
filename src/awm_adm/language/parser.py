@@ -53,7 +53,7 @@ def json_prefix(text):
     return value, text[end:].strip()
 
 
-def catalog(model, metadata, budget, *, utterance="", selection=None):
+def catalog(model, metadata, budget, *, utterance="", selection=None, max_bytes=262144, capabilities=None):
     vocabulary = Vocabulary.model_validate(metadata).model_dump()
     declarations, modules = vocabulary_environment(model, budget)
     # Bodies, evidence and provider credentials are never language-catalog fields.
@@ -68,6 +68,15 @@ def catalog(model, metadata, budget, *, utterance="", selection=None):
         for symbol, d in declarations.items()
         if d["kind"] in {"type", "function", "transition", "goal"}
     }
+    discovery = None
+    if capabilities is not None:
+        from ..teaching.capabilities import compact
+
+        for symbol, row in capabilities["rows"].items():
+            if symbol in entries and row["status"] == "available":
+                entries[symbol]["capability"] = compact(row["descriptions"][0])
+        if any("capability" in e for e in entries.values()):
+            discovery = {k: capabilities[k] for k in ("profile", "status", "theory_root", "support_root")}
     budget.tick(len(entries) + 1)
     body = {
         "profile": PROFILE,
@@ -75,11 +84,20 @@ def catalog(model, metadata, budget, *, utterance="", selection=None):
         "modules": modules,
         "vocabulary": vocabulary,
     }
-    if selection is not None or len(entries) > 256 or len(encode(body)) > 262144:
+    if discovery is not None or selection is not None or len(entries) > 256 or len(encode(body)) > max_bytes:
         from .selection import select
 
         selected, vocabulary, modules, binding = select(
-            entries, vocabulary, modules, model.version, budget, utterance=utterance, selection=selection
+            entries,
+            vocabulary,
+            modules,
+            model.version,
+            budget,
+            utterance=utterance,
+            selection=selection,
+            max_bytes=max_bytes,
+            discovery=discovery,
+            dependencies=(lambda s: model.dependencies(s, transitive=True)) if discovery else None,
         )
         body = {
             **body,
@@ -88,6 +106,8 @@ def catalog(model, metadata, budget, *, utterance="", selection=None):
             "modules": modules,
             "selection": binding,
         }
+    if discovery is not None and len(encode(body)) + 100 > max_bytes:
+        raise ResourceLimit("Capability discovery metadata exceeds the language disclosure bound")
     return {**body, "digest": digest(encode(body))}
 
 

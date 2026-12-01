@@ -3,17 +3,52 @@
 from ..knowledge_guidance import PREPARATION, QUERYABLE_KNOWLEDGE
 from ..temporal import MEANING, context
 from ..temporal_evidence.guidance import ASSESSED_PREPARATION as TEMPORAL_INSTRUCTIONS
+from .condition_guidance import INSTRUCTIONS as CONDITION_INSTRUCTIONS
+from .construction_policy import GUIDANCE as CONSTRUCTION_GUIDANCE
+from .coverage import GUIDANCE as COVERAGE_GUIDANCE
+from .feasibility import GUIDANCE as REPRESENTATION_GUIDANCE
+from .feasibility import contract as representation_contract
 from .field_guidance import INSTRUCTIONS as FIELD_INSTRUCTIONS
-from .provider_format import REUSE_LEGACY_PROFILE, REUSE_TEMPORAL_PROFILE, response_schema
+from .material_guidance import INSTRUCTIONS as MATERIAL_INSTRUCTIONS
+from .preparation_review import GUIDANCE as REVIEW_GUIDANCE
+from .provider_format import (
+    COVERED_LEGACY_PROFILE,
+    COVERED_TEMPORAL_PROFILE,
+    MEASURED_LEGACY_PROFILE,
+    MEASURED_TEMPORAL_PROFILE,
+    REUSE_LEGACY_PROFILE,
+    REUSE_TEMPORAL_PROFILE,
+    response_schema,
+)
 from .readiness import INSTRUCTIONS as READINESS_INSTRUCTIONS
 from .readiness import LEGACY_PROFILE, TEMPORAL_PROFILE
 from .source_guidance import INSTRUCTIONS as SOURCE_INSTRUCTIONS
 
-PROMPT_VERSION = "adm-teaching-preparation/22"
-LEGACY_PROMPT_VERSION = "adm-teaching-preparation/23"
+PROMPT_VERSION = "adm-teaching-preparation/42"
+LEGACY_PROMPT_VERSION = "adm-teaching-preparation/43"
 ASSESSED_PROMPT_FORMATS = {
-    PROMPT_VERSION: REUSE_TEMPORAL_PROFILE,
-    LEGACY_PROMPT_VERSION: REUSE_LEGACY_PROFILE,
+    PROMPT_VERSION: MEASURED_TEMPORAL_PROFILE,
+    "adm-teaching-preparation/40": COVERED_TEMPORAL_PROFILE,
+    "adm-teaching-preparation/41": COVERED_LEGACY_PROFILE,
+    "adm-teaching-preparation/38": COVERED_TEMPORAL_PROFILE,
+    "adm-teaching-preparation/39": COVERED_LEGACY_PROFILE,
+    "adm-teaching-preparation/36": REUSE_TEMPORAL_PROFILE,
+    "adm-teaching-preparation/37": REUSE_LEGACY_PROFILE,
+    "adm-teaching-preparation/34": REUSE_TEMPORAL_PROFILE,
+    "adm-teaching-preparation/35": REUSE_LEGACY_PROFILE,
+    "adm-teaching-preparation/32": REUSE_TEMPORAL_PROFILE,
+    "adm-teaching-preparation/33": REUSE_LEGACY_PROFILE,
+    "adm-teaching-preparation/30": REUSE_TEMPORAL_PROFILE,
+    "adm-teaching-preparation/31": REUSE_LEGACY_PROFILE,
+    "adm-teaching-preparation/28": REUSE_TEMPORAL_PROFILE,
+    "adm-teaching-preparation/29": REUSE_LEGACY_PROFILE,
+    "adm-teaching-preparation/26": REUSE_TEMPORAL_PROFILE,
+    "adm-teaching-preparation/27": REUSE_LEGACY_PROFILE,
+    "adm-teaching-preparation/24": REUSE_TEMPORAL_PROFILE,
+    "adm-teaching-preparation/25": REUSE_LEGACY_PROFILE,
+    LEGACY_PROMPT_VERSION: MEASURED_LEGACY_PROFILE,
+    "adm-teaching-preparation/22": REUSE_TEMPORAL_PROFILE,
+    "adm-teaching-preparation/23": REUSE_LEGACY_PROFILE,
     "adm-teaching-preparation/20": TEMPORAL_PROFILE,
     "adm-teaching-preparation/21": LEGACY_PROFILE,
     "adm-teaching-preparation/18": TEMPORAL_PROFILE,
@@ -53,7 +88,9 @@ def specification(task, catalog, requirements, source_policy):
 
         compatible = projection if is_catalog(projection) else view(projection)
         selected_catalog, selection = context_window(
-            compatible, task["objective"] + " " + str(task["inputs"])
+            compatible,
+            task["objective"] + " " + str(task["inputs"]),
+            max_bytes=task.get("context_bytes", 262144),
         )
         source_policy["compatible_catalog"] = selected_catalog
         source_policy["catalog_selection"] = selection
@@ -62,7 +99,11 @@ def specification(task, catalog, requirements, source_policy):
     if source_policy:
         from ..temporal_evidence.capacity import source_context
 
-        bounded = source_context(original_policy, task["objective"] + " " + str(task["inputs"]))
+        bounded = source_context(
+            original_policy,
+            task["objective"] + " " + str(task["inputs"]),
+            max_bytes=task.get("context_bytes", 262144),
+        )
         for name in ("sources", "source_selection"):
             if name in bounded:
                 source_policy[name] = bounded[name]
@@ -73,7 +114,9 @@ def specification(task, catalog, requirements, source_policy):
     return {
         "name": "adm_teaching_preparation",
         "prompt_version": PROMPT_VERSION if selected else LEGACY_PROMPT_VERSION,
-        "schema": response_schema(temporal_evidence=selected, assessed=True, reaffirmation=True),
+        "schema": response_schema(
+            temporal_evidence=selected, assessed=True, reaffirmation=True, coverage=True, measured=True
+        ),
         "instructions": (
             "Prepare a local Algebraic Domain Model teaching task, not a domain answer. "
             "The remote LLM proposes knowledge; the local ADM later checks, admits and executes it. "
@@ -86,10 +129,16 @@ def specification(task, catalog, requirements, source_policy):
             "coverage, widen scope, change protected settings, publish, or claim learning has happened. "
             "The server owns finite execution limits, provider choice and repair policy. "
             "Return the native structured reply, not Markdown or a JSON-encoded whole plan. "
-            f"Use profile {REUSE_TEMPORAL_PROFILE if selected else REUSE_LEGACY_PROFILE}. "
-            "Classify capability (executable rule), facts (source-backed finite propositions), correction, reaffirmation (unchanged accepted rules), or mixed. "
-            "Use separate typed children for mixed intentions. Cite exact inputs[].id; preserve every input. "
+            f"Use profile {MEASURED_TEMPORAL_PROFILE if selected else MEASURED_LEGACY_PROFILE}. "
+            "Choose the plan representation: capability (finite executable behavior), facts (scalar source-backed propositions), correction, reaffirmation (unchanged accepted definitions), or mixed. "
+            "These kinds do not classify adoption or observation provenance. "
+            "Use separate typed children for mixed representations. Cite exact inputs[].id; preserve every input. "
+            f"{MATERIAL_INSTRUCTIONS}"
             f"{FIELD_INSTRUCTIONS}"
+            f"{CONSTRUCTION_GUIDANCE}"
+            f"{REPRESENTATION_GUIDANCE}"
+            f"{CONDITION_INSTRUCTIONS} {COVERAGE_GUIDANCE}"
+            f"{REVIEW_GUIDANCE}"
             "Each child has an interfaces ARRAY of headers keyed by symbol, not types/functions groups. "
             "A header has only symbol, kind, type_id, params, returns_id, state_id, parameters_id. "
             "Use qualified declaration symbols. Function: params plus returns_id. Assertion: params. "
@@ -145,7 +194,16 @@ def specification(task, catalog, requirements, source_policy):
         ),
         "context": {
             "temporal_context": task.get("temporal_context") or context(),
-            "objective": task["objective"],
+            "objective": (
+                {
+                    "input_id": task["inputs"][0]["id"],
+                    "meaning": "The original teaching request is retained verbatim in inputs.",
+                }
+                if task["inputs"] and task["objective"] == task["inputs"][0]["text"]
+                else task["objective"]
+            ),
+            "working_limits": task.get("work_policy"),
+            "representation_contract": representation_contract(task),
             "inputs": task["inputs"],
             **({"material_manifest": task["material_manifest"]} if selected else {}),
             "pending_question": task.get("question"),

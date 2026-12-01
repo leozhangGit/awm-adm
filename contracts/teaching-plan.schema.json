@@ -25,7 +25,7 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
             "type": "string"
           },
-          "maxItems": 4,
+          "maxItems": 8,
           "minItems": 1,
           "title": "Input Ids",
           "type": "array"
@@ -284,8 +284,9 @@
       "title": "TemporalScope",
       "type": "object"
     },
-    "Vocabulary": {
+    "VocabularyBatch": {
       "additionalProperties": false,
+      "description": "One provider-authored batch; independent of accumulated vocabulary capacity.",
       "properties": {
         "aliases": {
           "maxProperties": 128,
@@ -346,7 +347,7 @@
           "type": "object"
         }
       },
-      "title": "Vocabulary",
+      "title": "VocabularyBatch",
       "type": "object"
     }
   },
@@ -384,7 +385,7 @@
       "type": "array"
     },
     "vocabulary": {
-      "$ref": "#/$defs/Vocabulary"
+      "$ref": "#/$defs/VocabularyBatch"
     },
     "requirements": {
       "anyOf": [

@@ -98,7 +98,7 @@ def create_app(config: AppConfig | None = None, *, runtime=None, assets=None, in
     @app.get("/api/v1/system", response_model=SystemInfo)
     def system():
         result = system_info(runtime)
-        result["request_limits"] = app.state.config.request.model_dump()
+        result["request_limits"] = runtime.limits() if runtime else app.state.config.request.model_dump()
         if runtime:
             from .application.local_access import LocalWorkspace
             from .runtime.protocol import RuntimeFault

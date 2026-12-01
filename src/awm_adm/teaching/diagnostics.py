@@ -5,6 +5,13 @@ import json
 from pydantic import ValidationError
 
 MESSAGES = {
+    "condition_coverage": "The proposed condition mapping has missing or invalid references, ill-typed cases, or indistinguishable inputs with conflicting expected results. This is a preparation error, not missing user evidence.",
+    "representation": (
+        "The proposed interfaces require more finite input checks than the remaining local validation budget, "
+        "before function bodies or dependent checks are counted. Prepare a smaller connected representation "
+        "that preserves the supplied meaning and input constraints. This is a checked size limitation, "
+        "not missing source evidence or a proof that the requested behavior is impossible."
+    ),
     "reaffirmation": "The proposed reaffirmation does not match reusable accepted declarations.",
     "wire": "The provider returned malformed preparation JSON.",
     "envelope": "The provider response does not match the preparation format.",
@@ -26,6 +33,43 @@ class PreparationError(ValueError):
     def __init__(self, stage, code="invalid_value"):
         self.diagnostic = diagnostic(stage, code)
         super().__init__(self.diagnostic["message"])
+
+
+def shared_mapping_error(field, selected):
+    """Explain a checked cross-field mismatch using only receiver-owned paths.
+
+    Called after closed plan validation; selection indexes come from enumeration,
+    never provider-authored identifiers, source contents or validator messages.
+    """
+    assert field in {"source_projection", "evidence_scope"}
+    error = PreparationError(
+        "sources", "shared_projection_required" if selected else "unused_shared_projection"
+    )
+    error.diagnostic["issues"] = [
+        {
+            "path": ["plan", field],
+            "code": "value_error",
+            "rule": "shared_extraction_mapping",
+            "hint": (
+                "Selected extraction material requires an explicit shared evidence mapping. "
+                "For executable behavior without extraction, retain input_ids and use null "
+                "material and mapping; do not invent coverage or discard requested facts."
+                if selected
+                else "A shared evidence mapping requires selected extraction material; "
+                "otherwise it must be null. No material is selected automatically."
+            ),
+        },
+        *[
+            {
+                "path": ["plan", "children", index, "material"],
+                "code": "value_error",
+                "rule": "extraction_selection_requires_mapping",
+                "hint": "This field requests extraction, not merely citation or observation provenance.",
+            }
+            for index in selected[:4]
+        ],
+    ]
+    return error
 
 
 def length_details(issue):
@@ -55,8 +99,8 @@ def diagnostic(stage, code="invalid_value", error=None):
     if stage == "sources":
         result["message"] = {
             "multiple_projections": "The provider proposed different evidence mappings within one teaching request. One shared mapping is required; no new knowledge was accepted.",
-            "shared_projection_required": "The provider selected source material without the required shared evidence mapping. No new knowledge was accepted.",
-            "unused_shared_projection": "The provider proposed an evidence mapping without selecting source material. No new knowledge was accepted.",
+            "shared_projection_required": "The provider selected source extraction material without its required shared evidence mapping. This is an internal preparation error, not missing information for the caller to supply. No learning started or new knowledge was accepted.",
+            "unused_shared_projection": "The provider proposed an evidence mapping without selecting extraction material. This is an internal preparation error, not missing information for the caller to supply. No learning started or new knowledge was accepted.",
         }.get(code, result["message"])
     if isinstance(error, ValidationError):
         # Locations may contain attacker-authored map keys. Keep schema fields
@@ -64,6 +108,18 @@ def diagnostic(stage, code="invalid_value", error=None):
         # diagnostics but never copied into the returned packet or message.
         fields = {
             "profile",
+            "condition_coverage",
+            "source_quote",
+            "condition",
+            "mapping",
+            "input_paths",
+            "dependencies",
+            "result_meaning",
+            "cases",
+            "inputs_json",
+            "result_json",
+            "input_id",
+            "material_id",
             "status",
             "message",
             "plan",
@@ -167,7 +223,8 @@ def diagnostic(stage, code="invalid_value", error=None):
                     ),
                     "Observations require a source mapping, not executable rules": (
                         "facts_mapping_required",
-                        "A facts child needs a source mapping and no executable interfaces.",
+                        "A facts child needs a source mapping and no executable interfaces. "
+                        "Conditional observed behavior may instead use a capability child while retaining observation provenance.",
                     ),
                     "Reaffirmation needs existing symbols and no interfaces or source mapping": (
                         "reaffirmation_shape",

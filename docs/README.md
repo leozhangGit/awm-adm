@@ -50,3 +50,6 @@ For the motivation and conceptual architecture, read [Explore AWM-ADM](https://c
 - [Release scope](RELEASE.md), [references](REFERENCES.md), [third-party notices](../THIRD_PARTY_NOTICES.md)
 
 Versioned routes, storage schemas and serialized profiles are compatibility identifiers, not separate installed products. All guides describe the same AWM-ADM 0.5.0 release.
+
+- [Capability meaning and executed examples](CAPABILITY_QUALITY.md): task-case gates, portable descriptions and bounded discovery.
+- [Workflow outcomes](WORKFLOW_OUTCOMES.md): deterministic progress, publication and continuation.

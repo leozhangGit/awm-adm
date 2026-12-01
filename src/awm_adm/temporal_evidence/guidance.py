@@ -112,10 +112,23 @@ or independently verified content. Queue entries describe future push scope only
 
 # Retained reply profiles keep INSTRUCTIONS byte-for-byte. Fresh preparation
 # makes the information/capability distinction explicit in both prompt and wire.
-ASSESSED_PREPARATION = INSTRUCTIONS.replace(
-    "Missing meaning requires clarification or unsupported, not fabricated semantics.",
-    "Missing meaning requires an information-gap question, not an unsupported capability. "
-    "Only an actual contract limit belongs in unsupported_capabilities; never fabricate semantics.",
+ASSESSED_PREPARATION = (
+    INSTRUCTIONS.replace(
+        "Missing meaning requires clarification or unsupported, not fabricated semantics.",
+        "Missing meaning requires an information-gap question, not an unsupported capability. "
+        "Only an actual contract limit belongs in unsupported_capabilities; never fabricate semantics.",
+    )
+    .replace(
+        "Prepare one plan.evidence_scope catalog shared by all source children.",
+        "Only for requested scalar evidence extraction, prepare one plan.evidence_scope catalog "
+        "shared by all children selecting material. If none selects material, use null. "
+        "Executable observations retain their linked input provenance without requiring extraction.",
+    )
+    .replace(
+        "Select originals containing observations or explicitly adopted\nmodel premises with their scope,",
+        "For extraction, select originals containing the requested scalar observations or explicitly "
+        "adopted model premises with their scope,",
+    )
 )
 
 EXTRACTION = (

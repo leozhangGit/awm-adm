@@ -216,7 +216,7 @@ def test_mixed_reaffirmation_and_failed_new_rule_reports_partial_without_losing_
         p["children"].append(new)
 
     key, uid = preparation(rt, gw, key, mutate=mixed)
-    for _ in range(2):
+    for _ in range(rt.settings.episode.max_calls):
         pump(rt, key, uid, lambda t: has_ready(rt))
         bad = definition()
         bad["result"]["definitions"]["math.double"]["body"] = {"op": "literal", "value": 9999}
@@ -228,7 +228,10 @@ def test_mixed_reaffirmation_and_failed_new_rule_reports_partial_without_losing_
     assert rt.store.info(key)["theory_version"] == before["theory_version"]
     assert rt.store.info(key)["support_root"] != before["support_root"]
     with rt.store.db() as db:
-        assert db.execute("SELECT count(*) FROM grants WHERE episode IS NOT NULL").fetchone()[0] == 2
+        assert (
+            db.execute("SELECT count(*) FROM grants WHERE episode IS NOT NULL").fetchone()[0]
+            == rt.settings.episode.max_calls
+        )
 
 
 def test_empty_work_item_stops_with_actionable_diagnostic_before_configuration(rig):

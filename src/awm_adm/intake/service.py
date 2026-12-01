@@ -49,6 +49,14 @@ class Intake:
                 if old["digest"] != digest:
                     fault("conflict", "Upload identity has different content")
                 return loads(old["body"])
+            from ..work_limits import check
+
+            check(
+                "attachment_bytes",
+                len(raw),
+                self.rt.settings.values.model_work.attachment_bytes,
+                scope="upload",
+            )
             duplicate = db.execute(
                 "SELECT id FROM intake_material WHERE source=? AND item=? AND version=?",
                 (body["source_id"], item, version),
@@ -117,17 +125,29 @@ class Intake:
                 )
         return materials
 
-    def attachments(self, key):
+    def attachments(self, key, *, before=0, limit=100):
+        if type(before) is not int or before < 0 or type(limit) is not int or not 1 <= limit <= 100:
+            fault("invalid_input", "Invalid attachment page")
         with self.store.db(key) as db:
             result = []
-            for row in db.execute("SELECT body FROM intake_material LIMIT 100"):
-                meta = loads(row[0])["metadata"]
+            rows = db.execute(
+                "SELECT rowid AS sequence,body FROM intake_material WHERE (?=0 OR rowid<?) ORDER BY rowid DESC LIMIT ?",
+                (before, before, limit + 1),
+            ).fetchall()
+            for row in rows[:limit]:
+                meta = loads(row["body"])["metadata"]
                 head = db.execute(
                     "SELECT version FROM source_heads WHERE source=? AND item=?",
                     (meta["source_id"], meta["item_id"]),
                 ).fetchone()
-                result.append({**meta, "current_source_version": head[0] if head else None})
-            return {"items": result}
+                result.append(
+                    {**meta, "sequence": row["sequence"], "current_source_version": head[0] if head else None}
+                )
+            return {
+                "items": result,
+                "has_more": len(rows) > limit,
+                "next_cursor": rows[limit - 1]["sequence"] if len(rows) > limit else None,
+            }
 
     @staticmethod
     def scope_review(task):

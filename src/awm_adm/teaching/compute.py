@@ -6,6 +6,7 @@ Requirements remain proposals, never evidence of independent domain correctness.
 
 from pydantic import ValidationError
 
+from ..capacity.policy import CapacityViolation
 from ..engine import types as ty
 from ..engine import validate_snapshot
 from ..engine.acquisition import validate_contract
@@ -19,12 +20,20 @@ from ..language.parser import catalog, validate_vocabulary
 from ..language.vocabulary import effective_vocabulary
 from ..runtime.protocol import unpack
 from ..wire import check_tree, decode
+from .construction_policy import helper_names
+from .coverage import check as check_coverage
 from .dependencies import preserve_dependents
 from .diagnostics import PreparationError, diagnostic
+from .feasibility import PROFILES as REPRESENTATION_PROFILES
+from .feasibility import check as check_feasibility
 from .materials import bind_plan
 from .models import Plan, ReaffirmingPlan, ReaffirmingTemporalPlan, Reply, TemporalPlan
 from .provider_format import (
+    COVERED_LEGACY_PROFILE,
+    COVERED_TEMPORAL_PROFILE,
     MATERIAL_PROFILE,
+    MEASURED_LEGACY_PROFILE,
+    MEASURED_TEMPORAL_PROFILE,
     PROFILE,
     REUSE_LEGACY_PROFILE,
     REUSE_TEMPORAL_PROFILE,
@@ -32,6 +41,10 @@ from .provider_format import (
     TEMPORAL_PROFILE,
     AssessedLegacyReply,
     AssessedTemporalReply,
+    CoveredLegacyReply,
+    CoveredTemporalReply,
+    MeasuredLegacyReply,
+    MeasuredTemporalReply,
     ReaffirmingLegacyReply,
     ReaffirmingTemporalReply,
     SelectedReply,
@@ -138,15 +151,30 @@ def compute(task, budget):
     ):
         raise ValueError("Teaching context does not match accepted snapshot")
     vocabulary, _ = effective_vocabulary(model, task["vocabulary"], budget)
+    from .capabilities import index as capability_index
+
     base = {
-        "catalog": catalog(model, vocabulary, budget, utterance=task.get("catalog_utterance", "")),
+        "catalog": catalog(
+            model,
+            vocabulary,
+            budget,
+            utterance=task.get("catalog_utterance", ""),
+            max_bytes=task.get("context_bytes", 262144),
+            capabilities=capability_index(checked, budget),
+        ),
         "requirements": thaw(checked["conformance"]),
     }
     if task["operation"] == "teaching_catalog":
+        if "capacity_interfaces" in task:
+            from .preparation_review import measure
+
+            base["checked_capacity"] = measure(task["capacity_interfaces"], model, budget)
         return {**base, "work": budget.used}
     stage = {"name": "wire"}
     try:
         return check_reply(task, budget, model, vocabulary, base, stage)
+    except CapacityViolation as error:
+        return {"failure": error.diagnostic, "work": budget.used}
     except ResourceLimit:
         raise  # Exhaustion remains inconclusive, never a provider-format error.
     except PreparationError as error:
@@ -160,8 +188,14 @@ def compute(task, budget):
                 ASSESSED_LEGACY_PROFILE,
                 REUSE_TEMPORAL_PROFILE,
                 REUSE_LEGACY_PROFILE,
+                COVERED_TEMPORAL_PROFILE,
+                COVERED_LEGACY_PROFILE,
+                MEASURED_TEMPORAL_PROFILE,
+                MEASURED_LEGACY_PROFILE,
             } and (not first or first[0] != "plan"):
                 stage["name"] = "assessment"
+            if first and first[0] == "condition_coverage":
+                stage["name"] = "condition_coverage"
             if first and first[0] == "plan":
                 stage["name"] = "plan"
                 for field, section in (
@@ -190,6 +224,38 @@ def check_reply(task, budget, model, vocabulary, base, stage):
     stage["name"] = "envelope"
     bindings = None
     assessment = None
+    coverage = None
+    capacity = None
+    reviewed = task.get("reply_format") in {MEASURED_TEMPORAL_PROFILE, MEASURED_LEGACY_PROFILE}
+    if reviewed:
+        from .preparation_review import capacity_assessment
+
+        temporal = task["reply_format"] == MEASURED_TEMPORAL_PROFILE
+        value = (
+            (MeasuredTemporalReply if temporal else MeasuredLegacyReply).model_validate(value).model_dump()
+        )
+        # Check envelope consistency before processing a non-authoritative probe.
+        normalize_assessment(value, task["input_ids"])
+        capacity = capacity_assessment(value.pop("capacity_candidate"), value, model, budget)
+        coverage = value.pop("condition_coverage")
+        fmt = REUSE_TEMPORAL_PROFILE if temporal else REUSE_LEGACY_PROFILE
+        value["profile"] = fmt
+        task = {**task, "reply_format": fmt}
+    if task.get("reply_format") in {COVERED_TEMPORAL_PROFILE, COVERED_LEGACY_PROFILE}:
+        covered_schema = (
+            CoveredTemporalReply if task["reply_format"] == COVERED_TEMPORAL_PROFILE else CoveredLegacyReply
+        )
+        stage["name"] = "envelope"
+        value = covered_schema.model_validate(value).model_dump()
+        coverage = value.pop("condition_coverage")
+        fmt = (
+            REUSE_TEMPORAL_PROFILE
+            if task["reply_format"] == COVERED_TEMPORAL_PROFILE
+            else REUSE_LEGACY_PROFILE
+        )
+        value["profile"] = fmt
+        task = {**task, "reply_format": fmt}
+        stage["name"] = "envelope"
     reuse = task.get("reply_format") in {REUSE_TEMPORAL_PROFILE, REUSE_LEGACY_PROFILE}
     if task.get("reply_format") in {
         ASSESSED_TEMPORAL_PROFILE,
@@ -206,6 +272,17 @@ def check_reply(task, budget, model, vocabulary, base, stage):
         value = schema.model_validate(value).model_dump()
         assessment = normalize_assessment(value, task["input_ids"])
         if assessment["status"] != "ready":
+            if capacity is not None:
+                assessment["assessment"]["capacity_assessment"] = capacity
+                if all(i["kind"] == "resource_limit" for i in value["unsupported_capabilities"]):
+                    assessment["assessment"]["kind"] = "representation_unresolved"
+                    assessment["message"] = (
+                        "The candidate's locally measured input-checking lower bound exceeds remaining work; "
+                        "a smaller faithful representation is needed. This is not a limit of every representation."
+                        if capacity["status"] == "candidate_lower_bound_exceeded"
+                        else "Preparation left the representation unresolved. The provider's claimed capacity "
+                        "excess is not locally established. No learning or publication started."
+                    )
             return {"reply": assessment, "work": budget.used}
         # Adapt only the checked outer envelope. Ready plans follow the existing
         # validators below; neither their grammar nor semantic checks change.
@@ -263,6 +340,17 @@ def check_reply(task, budget, model, vocabulary, base, stage):
     if reuse or temporal:
         value["profile"] = schema.model_fields["profile"].default
     plan = schema.model_validate(value).model_dump()
+    from ..work_limits import captured, check
+
+    policy = captured(task)
+    check("teaching_objectives", len(plan["children"]), policy.teach_objectives, scope="preparation")
+    for child in plan["children"]:
+        check(
+            "authored_interfaces",
+            len(child["interfaces"] or child.get("reuse_symbols", [])),
+            policy.teach_interfaces,
+            scope="preparation",
+        )
     stage["name"] = "dependencies"
     retained = preserve_dependents(model, plan, budget)
     from .reaffirmation import headers as reuse_headers
@@ -272,6 +360,7 @@ def check_reply(task, budget, model, vocabulary, base, stage):
     allowed = set(task["input_ids"])
     proposed, contracts, used = {}, [], set()
     accepted = model.document()["declarations"]
+    occupied = set(accepted) | {s for c in plan["children"] for s in c["interfaces"]}
     for child_index, child in enumerate(plan["children"]):
         budget.tick()
         stage["name"] = "inputs"
@@ -284,11 +373,11 @@ def check_reply(task, budget, model, vocabulary, base, stage):
             {
                 "profile": "adm-acquisition/1",
                 "required_symbols": list(child["interfaces"] or reaffirmed[child_index]),
-                "allowed_helpers": [],
+                "allowed_helpers": helper_names(task, child, child_index, occupied, policy.teach_interfaces),
                 "interfaces": child["interfaces"] or reuse_headers(model, reaffirmed[child_index]),
                 "allowed_retractions": [],
-                "max_declarations": 32,
-                "max_bytes": 65536,
+                "max_declarations": policy.teach_interfaces,
+                "max_bytes": policy.acquisition_bytes,
             }
         )
         headers = interfaces(contract)
@@ -333,6 +422,33 @@ def check_reply(task, budget, model, vocabulary, base, stage):
         visit(i, set())
     stage["name"] = "types"
     view = Headers(model, proposed, budget)
+    coverage_report = None
+    if coverage is not None:
+        stage["name"] = "condition_coverage"
+        coverage_report = check_coverage(
+            coverage,
+            plan,
+            task.get("owner_inputs", []),
+            view,
+            model,
+            budget,
+            materials=task.get("supplied_material", []),
+        )
+        if reviewed:
+            from .preparation_review import check_contrasts
+
+            check_contrasts(coverage, plan, budget)
+            coverage_report["contrast_checks"] = "isolated_named_input_variation_and_different_results"
+    representation = None
+    if task.get("representation_profile") in REPRESENTATION_PROFILES:
+        stage["name"] = "representation"
+        representation = check_feasibility(
+            plan,
+            view,
+            budget,
+            profile=task["representation_profile"],
+            reject=not task.get("defer_representation_capacity", False),
+        )
     stage["name"] = "vocabulary"
     # Existing labels may become obsolete under explicitly revised interfaces.
     # Reconcile only inherited metadata; new provider proposals stay strict.
@@ -353,8 +469,11 @@ def check_reply(task, budget, model, vocabulary, base, stage):
         plan["requirements"] = thaw(additions)
     return {
         "reply": {**reply, "plan_json": None},
+        **({"preparation_review_profile": "adm-preparation-review/1"} if reviewed else {}),
         "plan": plan,
         **({"material_bindings": bindings} if bindings is not None else {}),
+        **({"representation_assessment": representation} if representation is not None else {}),
+        **({"condition_coverage": coverage_report} if coverage_report is not None else {}),
         "contracts": contracts,
         "dependencies": dependencies,
         "preserve_declarations": retained,

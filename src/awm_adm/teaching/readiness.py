@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field
 
 from ..contracts import ClosedModel, Identifier
+from ..work_limits import TEACH_MESSAGES
 from .diagnostics import PreparationError
 
 TEMPORAL_PROFILE = "awm-adm-teaching-reply/6"
@@ -23,14 +24,14 @@ class Gap(ClosedModel):
         "adoption_intent",
         "other",
     ]
-    input_ids: list[Identifier] = Field(min_length=1, max_length=4)
+    input_ids: list[Identifier] = Field(min_length=1, max_length=TEACH_MESSAGES)
     subject: str = Field(min_length=1, max_length=200)
     detail: str = Field(min_length=1, max_length=1000)
 
 
 class Limitation(ClosedModel):
     kind: Literal["unsupported_operation", "unsupported_representation", "unbounded_domain", "resource_limit"]
-    input_ids: list[Identifier] = Field(min_length=1, max_length=4)
+    input_ids: list[Identifier] = Field(min_length=1, max_length=TEACH_MESSAGES)
     requested_capability: str = Field(min_length=1, max_length=300)
     limitation: str = Field(min_length=1, max_length=1000)
 

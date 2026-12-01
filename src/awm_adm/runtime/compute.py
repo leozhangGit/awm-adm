@@ -181,6 +181,12 @@ def main():
                 "reason": reasons.get(str(error), "local_capacity"),
                 "work": budget.used if budget else 0,
                 "elapsed_ms": int((time.monotonic() - started) * 1000),
+                **{
+                    k: v
+                    for k, v in error.context.items()
+                    if k in {"work_limit", "time_limit_ms"} and type(v) is int and v >= 0
+                },
+                **({"exhausted": error.context["exhausted"]} if error.context.get("exhausted") else {}),
             },
         }
     except ADMError as error:

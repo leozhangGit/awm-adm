@@ -63,17 +63,18 @@ def test_invalid_candidate_stops_after_bounded_attempts_without_partial_publicat
     rt, gw = rig
     key, uid = acquisition(rt, gw)
     before = rt.store.info(key)
-    for attempt in range(2):
+    attempts = rt.settings.episode.max_calls
+    for attempt in range(attempts):
         bad = definition()
         bad["result"]["definitions"]["math.double"]["body"] = {"op": "literal", "value": 9999}
         reply(rt, bad)
-        if attempt == 0:
+        if attempt < attempts - 1:
             pump(rt, key, uid, lambda _: has_ready(rt))
         else:
             pump(rt, key, uid, lambda t: t["execution"]["steps"][0]["status"] == "unresolved")
     assert rt.store.info(key) == before
     with rt.store.db() as db:
-        assert db.execute("SELECT count(*) FROM grants WHERE episode IS NOT NULL").fetchone()[0] == 2
+        assert db.execute("SELECT count(*) FROM grants WHERE episode IS NOT NULL").fetchone()[0] == attempts
 
 
 def test_false_completion_summary_does_not_hide_accepted_knowledge(rig):

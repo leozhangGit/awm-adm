@@ -1,0 +1,85 @@
+{
+  "$defs": {
+    "JsonValue": {},
+    "TaskCase": {
+      "additionalProperties": false,
+      "properties": {
+        "symbol": {
+          "maxLength": 200,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)+$",
+          "title": "Symbol",
+          "type": "string"
+        },
+        "inputs": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Inputs",
+          "type": "object"
+        },
+        "expected": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "conditions": {
+          "items": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "maxItems": 2048,
+          "title": "Conditions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "symbol",
+        "inputs",
+        "expected",
+        "conditions"
+      ],
+      "title": "TaskCase",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "profile": {
+      "const": "adm-task-cases/1",
+      "title": "Profile",
+      "type": "string"
+    },
+    "authority": {
+      "const": "provider_proposed_examples",
+      "title": "Authority",
+      "type": "string"
+    },
+    "coverage_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Coverage Digest",
+      "type": "string"
+    },
+    "cases": {
+      "items": {
+        "$ref": "#/$defs/TaskCase"
+      },
+      "maxItems": 2048,
+      "title": "Cases",
+      "type": "array"
+    },
+    "digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Digest",
+      "type": "string"
+    }
+  },
+  "required": [
+    "profile",
+    "authority",
+    "coverage_digest",
+    "cases",
+    "digest"
+  ],
+  "title": "TaskCases",
+  "type": "object"
+}

@@ -21,8 +21,21 @@ class Budget:
 
     def tick(self, amount=1):
         self.used += amount
-        if self.used > self.max_work or monotonic() - self._started > self.max_seconds:
-            raise ResourceLimit("Computation budget exhausted", work=self.used)
+        elapsed = monotonic() - self._started
+        if self.used > self.max_work or elapsed > self.max_seconds:
+            exhausted = []
+            if self.used > self.max_work:
+                exhausted.append("work")
+            if elapsed > self.max_seconds:
+                exhausted.append("time")
+            raise ResourceLimit(
+                "Computation budget exhausted",
+                work=self.used,
+                work_limit=self.max_work,
+                elapsed_ms=int(elapsed * 1000),
+                time_limit_ms=int(self.max_seconds * 1000),
+                exhausted=exhausted,
+            )
 
     @property
     def remaining_seconds(self):

@@ -36,7 +36,7 @@
               "type": "string",
               "description": "Local limits: 1 to 128 characters."
             },
-            "description": "Local limits: 1 to 4 items."
+            "description": "Local limits: 1 to 8 items."
           },
           "subject": {
             "type": "string",
@@ -77,7 +77,7 @@
               "type": "string",
               "description": "Local limits: 1 to 128 characters."
             },
-            "description": "Local limits: 1 to 4 items."
+            "description": "Local limits: 1 to 8 items."
           },
           "requested_capability": {
             "type": "string",
@@ -96,7 +96,7 @@
         ],
         "additionalProperties": false
       },
-      "description": "Local limits: at most 4 items."
+      "description": "A concrete limit after considering both finite executable representations and scalar evidence. Observation provenance alone does not rule out a capability. Missing essential bounds or abstraction choices belong in missing_information; do not invent them. Local limits: at most 4 items."
     },
     "question": {
       "anyOf": [
@@ -122,7 +122,8 @@
                 "correction",
                 "reaffirmation",
                 "mixed"
-              ]
+              ],
+              "description": "Knowledge provenance and representation are independent choices.\nAn observation describes what supplied material supports; an adopted rule states\nan intended obligation. Either may have conditional structure. Choosing a capability\ndoes not turn an observation into an adopted rule, certify an implementation, or\nauthorize an external action. Preserve each input's knowledge_intent and basis;\nnever relabel an observation as adopted merely to obtain executable definitions.\n\nChoose representation from the questions and relationships to preserve. Scalar\nsubject/property values with temporal scope belong in source facts. Conditional\nbehavior may use supported finite functions, assertions or transitions, including\nbehavior described by inspected material. Use typed inputs, outputs, state and\nguards to retain conditions, ordering, exceptions and outcomes rather than hiding\nthem only in prose or treating one scalar value as a complete behavior model.\nMixed material can need both representations; facts children still have no\nexecutable interfaces, while capability children require checked interfaces.\n\nRetain the original source references, attribution, inspection context and bounded\nscope in linked inputs and the objective. An immutable source revision is the\nscope of that observation, not a deployment time, ongoing validity or an obligation\non later revisions. If scope changes the computed answer, represent the relevant\ndistinction in supported types/interfaces or clarify it; provenance text alone\ndoes not implement a scope selector. Preserve accepted semantic identities and\nthe ordinary explicit correction/dependency rules; never invent a new identity\nto bypass a conflict. Separate observed behavior from proposed future behavior.\n\nBefore declaring unsupported_representation, consider both the finite capability\npath and the scalar evidence path. Name the exact relationship neither can retain;\na scalar catalog limitation alone does not establish a limitation of the whole\nADM. Use only supported finite types and operations. Do not invent a population\nbound, clamp inputs, erase an exception or claim that a finite abstraction is an\nexact implementation. Clarify missing essential bounds or abstraction choices.\nAn agreed abstraction must preserve its assumptions and excluded cases. Neither\nobservational provenance nor a typed transition proves real execution, atomicity,\neventual recovery, or fidelity to external systems. A truly unsupported objective\nstays unresolved. Do not publish a partial topic while claiming complete coverage.\n"
             },
             "summary": {
               "type": "string",
@@ -479,7 +480,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Prepare one plan.evidence_scope catalog shared by all source children.\nIt has profile awm-adm-temporal-catalog/1, a finite namespace, entities, predicate\nseries and cells. It contains no asserted values. Propose only the mapping needed for this request;\nomitting unrelated accepted descriptors does not remove them from the accumulated catalog.\nThe request mapping has at most 32 predicates and 4096 possible addresses; the\naccumulated sparse catalog has a separate 65536-predicate ceiling. An accepted\ncatalog view may be explicitly partial. Absence from that view is not proof that\na property is new; clarify uncertain identity instead of creating a synonym.\nReuse accepted predicate symbols\nand their exact meanings, carriers, units, qualifiers, statement levels and metric.\nA new unrelated predicate needs its own explicit meaning. Never rename a conflicting\nproperty, vary qualifiers or choose a new namespace merely to bypass its identity.\nPredicate kinds remain boolean, integer or enum. Use exact supplied units, explicit\nfinite integer bounds with width at most 1000000, or finite enum values. Boolean\nand integer predicates have values []; only enum has nonempty unique values.\nEach predicates[].symbol must be a complete qualified symbol with at least two\ndot-separated identifier segments, such as domain.measure. Each segment starts with\nan ASCII letter or underscore and continues with ASCII letters, digits or underscores.\nThe catalog namespace does not automatically prefix symbols. Entity identifiers\nare separate stable names, never nested objects or executable expressions.\n\nCells can coexist with different kinds: instant is an exact second with no end;\nvalidity means a value holds throughout [effective_from,effective_to); period_value\nmeans a value for that period as a whole, not at each instant; occurrence means an\nobservation happened somewhere within a known window. A date-only\noccurrence is not midnight and is not whole-day validity. Use supported UTC seconds\nand preserve timezone_basis and the source's temporal meaning. Use the supplied system timezone\nunless a relevant explicit source/user zone overrides it. Do not invent subsecond\nprecision, stretch an instant, split/merge an accepted validity scope, prorate a period\nor infer periods outside evidence. A period_value series requires metric semantics;\nother series have metric null. scope_kinds declares supported forms for that property.\nLegacy compatible_catalog cells may carry legacy precision; preserve their identity\nwhen extending coverage, but new extracted observations use their actual precision.\n\nstatement_level direct asserts the subject's value. It has actor and modality null.\nstatement_level reported asserts that an identified actor made a statement; it requires\nactor and modality and preserves the report occurrence separately from the target\nperiod. A forecast/report is not its realized outcome. Represent only finite explicit\npropositions, never convert arbitrary quotation/negation/hypothetical text into facts.\nMissing meaning requires an information-gap question, not an unsupported capability. Only an actual contract limit belongs in unsupported_capabilities; never fabricate semantics.\n\nAt most 128 entities, 32 series, 256 temporal cells and 4096 combined addresses across\nthe catalog. Do not create separate source children just because time kinds differ.\nSelect material.material_ids from material_manifest.entries[].id; never supply or ask\nfor source/item/version IDs, evidence groups, permissions or partition IDs. Preserve\nall relevant input_ids. Select originals containing observations or explicitly adopted\nmodel premises with their scope, including earlier originals across clarifications;\ninstructions and bounds-only replies alone are not facts.\nA child may use both messages and uploads. Citation links are attribution, not fetched\nor independently verified content. Queue entries describe future push scope only.\nDecide whether the source names one exact clock instant or an uncertain occurrence window. For kind instant (or an exact time anchor), use precision second and effective_to null. Second is the supported coordinate resolution for that exact instant, not a claim about instrument accuracy. Do not choose hour/minute precision merely because lower clock components are omitted from a uniquely specified clock time. An approximate or rounded observation time must instead retain its supported occurrence window and precision; never invent a precise instant or window bounds. Clarify genuinely missing temporal meaning."
+              "description": "Required exactly when any child selects material for extraction; otherwise null. The mere presence of a material manifest, source citations or observation intent does not require an extraction catalog. All selected extraction work shares this explicit mapping. Only for requested scalar evidence extraction, prepare one plan.evidence_scope catalog shared by all children selecting material. If none selects material, use null. Executable observations retain their linked input provenance without requiring extraction.\nIt has profile awm-adm-temporal-catalog/1, a finite namespace, entities, predicate\nseries and cells. It contains no asserted values. Propose only the mapping needed for this request;\nomitting unrelated accepted descriptors does not remove them from the accumulated catalog.\nThe request mapping has at most 32 predicates and 4096 possible addresses; the\naccumulated sparse catalog has a separate 65536-predicate ceiling. An accepted\ncatalog view may be explicitly partial. Absence from that view is not proof that\na property is new; clarify uncertain identity instead of creating a synonym.\nReuse accepted predicate symbols\nand their exact meanings, carriers, units, qualifiers, statement levels and metric.\nA new unrelated predicate needs its own explicit meaning. Never rename a conflicting\nproperty, vary qualifiers or choose a new namespace merely to bypass its identity.\nPredicate kinds remain boolean, integer or enum. Use exact supplied units, explicit\nfinite integer bounds with width at most 1000000, or finite enum values. Boolean\nand integer predicates have values []; only enum has nonempty unique values.\nEach predicates[].symbol must be a complete qualified symbol with at least two\ndot-separated identifier segments, such as domain.measure. Each segment starts with\nan ASCII letter or underscore and continues with ASCII letters, digits or underscores.\nThe catalog namespace does not automatically prefix symbols. Entity identifiers\nare separate stable names, never nested objects or executable expressions.\n\nCells can coexist with different kinds: instant is an exact second with no end;\nvalidity means a value holds throughout [effective_from,effective_to); period_value\nmeans a value for that period as a whole, not at each instant; occurrence means an\nobservation happened somewhere within a known window. A date-only\noccurrence is not midnight and is not whole-day validity. Use supported UTC seconds\nand preserve timezone_basis and the source's temporal meaning. Use the supplied system timezone\nunless a relevant explicit source/user zone overrides it. Do not invent subsecond\nprecision, stretch an instant, split/merge an accepted validity scope, prorate a period\nor infer periods outside evidence. A period_value series requires metric semantics;\nother series have metric null. scope_kinds declares supported forms for that property.\nLegacy compatible_catalog cells may carry legacy precision; preserve their identity\nwhen extending coverage, but new extracted observations use their actual precision.\n\nstatement_level direct asserts the subject's value. It has actor and modality null.\nstatement_level reported asserts that an identified actor made a statement; it requires\nactor and modality and preserves the report occurrence separately from the target\nperiod. A forecast/report is not its realized outcome. Represent only finite explicit\npropositions, never convert arbitrary quotation/negation/hypothetical text into facts.\nMissing meaning requires an information-gap question, not an unsupported capability. Only an actual contract limit belongs in unsupported_capabilities; never fabricate semantics.\n\nAt most 128 entities, 32 series, 256 temporal cells and 4096 combined addresses across\nthe catalog. Do not create separate source children just because time kinds differ.\nSelect material.material_ids from material_manifest.entries[].id; never supply or ask\nfor source/item/version IDs, evidence groups, permissions or partition IDs. Preserve\nall relevant input_ids. For extraction, select originals containing the requested scalar observations or explicitly adopted model premises with their scope, including earlier originals across clarifications;\ninstructions and bounds-only replies alone are not facts.\nA child may use both messages and uploads. Citation links are attribution, not fetched\nor independently verified content. Queue entries describe future push scope only.\nDecide whether the source names one exact clock instant or an uncertain occurrence window. For kind instant (or an exact time anchor), use precision second and effective_to null. Second is the supported coordinate resolution for that exact instant, not a claim about instrument accuracy. Do not choose hour/minute precision merely because lower clock components are omitted from a uniquely specified clock time. An approximate or rounded observation time must instead retain its supported occurrence window and precision; never invent a precise instant or window bounds. Clarify genuinely missing temporal meaning."
             },
             "children": {
               "type": "array",
@@ -493,7 +494,8 @@
                       "facts",
                       "correction",
                       "reaffirmation"
-                    ]
+                    ],
+                    "description": "Representation, not adoption status: capability for finite executable behavior (including observations), facts for scalar evidence, correction for revisions, reaffirmation for unchanged accepted definitions. Preserve linked input provenance."
                   },
                   "objective": {
                     "type": "string",
@@ -505,7 +507,7 @@
                       "type": "string",
                       "description": "Local limits: 1 to 128 characters."
                     },
-                    "description": "Local limits: 1 to 4 items."
+                    "description": "Exact teaching input IDs linking the original request and clarifications. These retain caller intent, supplied source references and scope for acquisition and teaching-intent provenance. Referencing an input does not request scalar fact extraction or certify its truth. Local limits: 1 to 8 items."
                   },
                   "interfaces": {
                     "type": "array",
@@ -617,7 +619,7 @@
                               "type": "string",
                               "description": "Local limits: 1 to 128 characters."
                             },
-                            "description": "Local limits: 1 to 36 items."
+                            "description": "Local limits: 1 to 72 items."
                           }
                         },
                         "required": [
@@ -628,7 +630,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Source extraction work, not a generic citation or provenance field. Use null when this child only constructs executable behavior from linked inputs or reaffirms accepted definitions. An observed function or transition can retain observation provenance through input_ids without selecting material. Select material only when this child also needs scalar evidence extraction, with its required explicit mapping. Do not omit requested facts or fabricate a mapping just to attach provenance. Facts children require material; a capability may intentionally combine executable construction and mapped extraction."
                   },
                   "reuse_symbols": {
                     "type": "array",

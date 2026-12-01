@@ -15,6 +15,8 @@ from ..llm_limits import aggregate, captured_call, teaching_calls
 from ..providers.wire import make_wire, provenance
 from ..runtime.protocol import RuntimeFault, dumps, loads
 from ..wire import decode
+from . import repair_history
+from .cases import capture as capture_cases
 from .execution_models import COMPLETION_SCHEMA, CompletionReply, TaskCommand
 from .review import candidate
 
@@ -51,9 +53,17 @@ class Execution:
         }
         value["steps"] = [
             {
-                k: v
-                for k, v in s.items()
-                if k in {"id", "status", "reason", "source_progress", "feed_id", "failure_diagnostics"}
+                **({"repair_history": repair_history.view(run, s)} if s.get("representation_repair") else {}),
+                **(
+                    {"failure_diagnostics": repair_history.diagnostic(run, s)}
+                    if s.get("failure_diagnostics")
+                    else {}
+                ),
+                **{
+                    k: v
+                    for k, v in s.items()
+                    if k in {"id", "status", "reason", "source_progress", "feed_id"}
+                },
             }
             for s in run["steps"]
         ]
@@ -114,7 +124,9 @@ class Execution:
                 conn = self.rt.interactions.connection_for(task, "acquisition")
                 spec = task["specification"]
                 call = captured_call(task)
-                envelope = aggregate(call, teaching_calls(spec["children"]))
+                envelope = aggregate(
+                    call, teaching_calls(spec["children"], task["llm_limits"].get("learning_attempts", 2))
+                )
                 task["llm_limits"]["aggregate"] = envelope
                 from ..capacity.policy import MAINTENANCE_SECONDS
 
@@ -135,6 +147,8 @@ class Execution:
                     "deadline_ms": task["deadline_ms"],
                     "llm_limits": task["llm_limits"],
                     "episode_policy": task["episode_policy"],
+                    "work_policy": task.get("work_policy"),
+                    "request_limits": task.get("request_limits", self.rt.config.request.model_dump()),
                     "capacity_policy": task.get("capacity_policy"),
                     "local_maintenance": task.get("local_maintenance"),
                     "connection_id": conn["id"],
@@ -287,6 +301,10 @@ class Execution:
             or s.get("episode_input", {}).get("idempotency_key") == ep["body"]["idempotency_key"]
         )
         step.update(status="accepted", episode_id=ep["id"], revision_id=revision)
+        if step.get("representation_repair"):
+            repair_history.record_episode(
+                step, {**ep, "status": "accepted"}, self.learning.usage(episode=ep["id"])
+            )
         if ep.get("reaffirmation"):
             step["reaffirmation"] = {
                 "symbols": sorted(ep["reaffirmation"]),
@@ -488,10 +506,17 @@ class Execution:
         run = task["execution"]
         self.valid(key, task, remote=True)
         call = captured_call(run)
-        limits = self.rt.config.episode_limits(call, {"max_calls": 2}, policy=run["episode_policy"])
+        attempts = run["llm_limits"].get("learning_attempts", 2) - task["specification"].get(
+            "repair_policy", {}
+        ).get("initial_representation_calls", 0)
+        repair = step.get("representation_repair")
+        if repair and repair["status"] == "checked":
+            attempts = repair["remaining_construction_calls"]
+        limits = self.rt.config.episode_limits(call, {"max_calls": attempts}, policy=run["episode_policy"])
         limits["max_duration_ms"] = min(limits["max_duration_ms"], max(1, run["deadline_ms"] - self.s.now()))
         body = {
-            "idempotency_key": step["id"],
+            "idempotency_key": step["id"]
+            + ("-representation-1" if repair and repair["status"] == "checked" else ""),
             "expected_revision": run["context"]["revision_id"],
             "connection_id": run["connection_id"],
             "connection_version": run["connection_version"],
@@ -511,6 +536,26 @@ class Execution:
                     else {}
                 ),
                 "acquisition_contract": child["acquisition_contract"],
+                **(
+                    {"task_cases": capture_cases(child.get("condition_coverage"))}
+                    if child.get("task_cases_profile")
+                    else {}
+                ),
+                **(
+                    {"repair_components": child["repair_components"]}
+                    if child.get("repair_components")
+                    else {}
+                ),
+                **(
+                    {"condition_coverage": child["condition_coverage"]}
+                    if "condition_coverage" in child
+                    else {}
+                ),
+                **(
+                    {"construction_profile": child["construction_profile"]}
+                    if child.get("construction_profile")
+                    else {}
+                ),
                 "preserve_declarations": child.get("preserve_declarations", {}),
                 **(
                     {"preservation_profile": child["preservation_profile"]}
@@ -534,6 +579,22 @@ class Execution:
 
     def observe(self, key, task, step):
         run = task["execution"]
+        if step["status"] == "repairing":
+            from ..learning.diagnostics import capacity_diagnostic
+            from .representation_repair import advance, fail
+
+            try:
+                return advance(self, key, task, step)
+            except RuntimeFault as error:
+                if error.code not in {
+                    "quota_exceeded",
+                    "resource_exhausted",
+                    "invalid_limits",
+                    "capacity_exceeded",
+                    "input_capacity_exceeded",
+                }:
+                    raise
+                return fail(self, key, task, step, error.code, capacity_diagnostic(error))
         if step["status"] == "creating":
             ep = self.learning.create(key, step["episode_input"], parent_task=task["id"])
             step.update(status="running", episode_id=ep["id"])
@@ -557,6 +618,10 @@ class Execution:
             return True
         if ep["status"] not in FINAL:
             return False
+        from .representation_repair import begin
+
+        if begin(self, key, task, step, ep):
+            return True
         # Publication normally updates task state in the SAME transaction. This also
         # handles an acknowledged episode with no publication, without re-acquiring.
         step.update(
@@ -566,6 +631,7 @@ class Execution:
         )
         if ep.get("failure_diagnostics"):
             step["failure_diagnostics"] = ep["failure_diagnostics"]
+        repair_history.record_episode(step, ep, ep["usage"])
         self.persist(key, task)
         return True
 
@@ -790,6 +856,11 @@ class Execution:
         changes = summarize(admissions(self.store, run["context"]["adm_id"], run))
         summary = {
             "status": status,
+            "representation_repairs": [
+                {"objective_id": s["id"], **repair_history.view(run, s)}
+                for s in run["steps"]
+                if s.get("representation_repair")
+            ],
             "changes": changes,
             "accepted_ids": accepted,
             "unresolved_ids": unresolved,
@@ -809,7 +880,11 @@ class Execution:
                 {
                     "objective": objectives[s["id"]],
                     "reason": s.get("reason", run.get("reason", "not_completed")),
-                    **({"diagnostic": s["failure_diagnostics"]} if s.get("failure_diagnostics") else {}),
+                    **(
+                        {"diagnostic": repair_history.diagnostic(run, s)}
+                        if s.get("failure_diagnostics")
+                        else {}
+                    ),
                 }
                 for s in run["steps"]
                 if s["status"] != "accepted"
@@ -922,6 +997,10 @@ accepted/unresolved IDs. Your wording is an explanation, not a proof.
         self.persist(key, task)
 
     def narration_valid(self, body):
+        if body.get("representation_repair"):
+            from .representation_repair import valid
+
+            return valid(self, body)
         task = self.t.get(body["adm"], body["teaching_task_id"])
         run = task["execution"]
         if run["status"] != "running" or run["phase"] != "narration":

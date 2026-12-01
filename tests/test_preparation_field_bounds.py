@@ -43,11 +43,19 @@ def grammar(value):
             {"assessed": True, "temporal_evidence": True},
             "90e2460d1db896085c02ad34b7bec281abb49f756892086a0299e4c78ac8eb13",
         ),
+        (
+            {"assessed": True, "temporal_evidence": True, "reaffirmation": True},
+            "a1c7116abd49b40383d7c85bbaf880fa5fbaaa4cb9219625a78cf5a71de47b78",
+        ),
+        (
+            {"assessed": True, "reaffirmation": True},
+            "f3154dfa7be754a37bf6d8c07f5718ab710ec6fb30a400bb650aa29025ead04c",
+        ),
     ],
 )
 def test_bound_annotations_preserve_the_existing_shallow_wire_grammar(options, digest):
     schema = response_schema(**options)
-    # These hashes identify the grammar before field guidance, excluding annotations.
+    # These hashes pin the current shallow grammar independently of field descriptions.
     assert hashlib.sha256(dumps(grammar(schema))).hexdigest() == digest
     Draft202012Validator.check_schema(schema)
     fields = schema["properties"]["plan"]["anyOf"][0]["properties"]
@@ -57,7 +65,7 @@ def test_bound_annotations_preserve_the_existing_shallow_wire_grammar(options, d
     assert fields["types"]["description"] == "Local limits: at most 128 items."
     assert OBJECTIVE in child["objective"]["description"]
     assert "1 to 2000 characters" in child["objective"]["description"]
-    assert child["input_ids"]["description"] == "Local limits: 1 to 4 items."
+    assert child["input_ids"]["description"].endswith("Local limits: 1 to 8 items.")
     assert child["interfaces"]["description"] == "Local limits: at most 32 items."
     node = fields["types"]["items"]["properties"]
     assert node["values"]["description"] == "Local limits: at most 64 items."
@@ -78,7 +86,7 @@ def test_same_guidance_and_authored_property_order_reach_both_provider_wires(sel
     spec = specification(data, {}, {}, None)
     assert INSTRUCTIONS in spec["instructions"]
     assert all(s not in spec["instructions"].lower() for s in ("a-team", "nvidia", "gpt-", "claude"))
-    assert spec["prompt_version"] == f"adm-teaching-preparation/{22 if selected else 23}"
+    assert spec["prompt_version"] == f"adm-teaching-preparation/{42 if selected else 43}"
     for provider in ("openai", "anthropic"):
         bodies = []
         for model in ("configured-a", "configured-b"):
@@ -133,7 +141,7 @@ def test_objective_boundary_counts_characters_and_never_truncates(length):
 @pytest.mark.parametrize(
     "field,value,actual,bound,unit",
     [
-        ("input_ids", ["PRIVATE-REFERENCE"] * 5, 5, 4, "items"),
+        ("input_ids", ["PRIVATE-REFERENCE"] * 9, 9, 8, "items"),
         ("interfaces", [], 0, None, None),
         ("summary", "PRIVATE-TEXT" * 201, 2412, 2000, "characters"),
     ],

@@ -312,6 +312,7 @@ def admit(source, *, budget=None, store: ArtifactStore | None = None):
     budget = budget if budget is not None else Budget()
     store = store if store is not None else MemoryStore()
     current = None
+    phase, checked_inputs = "structure", 0
     try:
         from .structural import model_document
 
@@ -328,6 +329,7 @@ def admit(source, *, budget=None, store: ArtifactStore | None = None):
             if not isinstance(declaration, Mapping):
                 raise InvalidIR("Declaration must be an object")
             graph[symbol] = declaration_references(declaration)
+        current = None
         ordered = _order(declarations, graph, budget)
         types, functions, transitions, goals = {}, {}, {}, {}
         e = Interpreter(types, functions)
@@ -337,6 +339,7 @@ def admit(source, *, budget=None, store: ArtifactStore | None = None):
                 raise KnowledgeGap("Expected a previously defined type", symbol=symbol)
             return types[symbol]
 
+        phase = "types"
         for symbol in ordered:
             current = symbol
             spec = declarations[symbol]
@@ -377,6 +380,9 @@ def admit(source, *, budget=None, store: ArtifactStore | None = None):
             elif kind not in ("type", "presentation"):
                 raise UnsupportedFeature("Unsupported declaration kind", kind=kind)
 
+        # No named types change after this point. AST nodes are deeply frozen.
+        e._seal_types()
+        phase = "syntax"
         # Check all syntax before executing any candidate function body.
         for symbol, function in {**functions, **assertions}.items():
             current = symbol
@@ -392,6 +398,7 @@ def admit(source, *, budget=None, store: ArtifactStore | None = None):
             current = symbol
             e.expect(e.infer(goal["body"], {"state": goal["state"]}, budget), ty.BOOL)
 
+        phase = "refinements"
         # A refinement must be a total predicate, even if no operation uses it.
         seen_types = {}
 
@@ -431,19 +438,23 @@ def admit(source, *, budget=None, store: ArtifactStore | None = None):
             "goal_states": 0,
         }
         presentations = {}
+        phase = "exhaustive_validation"
         for symbol in ordered:
             current = symbol
+            checked_inputs = 0
             if symbol in functions:
                 function = functions[symbol]
                 for args in ty.assignments(function.params, budget, e.evaluate):
                     e.call(symbol, args, budget)
                     checks["function_inputs"] += 1
+                    checked_inputs += 1
             elif symbol in assertions:
                 assertion = assertions[symbol]
                 for args in ty.assignments(assertion.params, budget, e.evaluate):
                     if e.evaluate(assertion.body, args, budget) is not True:
                         raise Rejected("Assertion has a counterexample", symbol=symbol, inputs=thaw(args))
                     checks["assertion_inputs"] += 1
+                    checked_inputs += 1
             elif symbol in transitions:
                 transition = transitions[symbol]
                 inhabited = False
@@ -458,6 +469,7 @@ def admit(source, *, budget=None, store: ArtifactStore | None = None):
                             if "cost" in transition:
                                 e.evaluate(transition["cost"], env, budget)
                             checks["legal_transitions"] += 1
+                        checked_inputs += 1
                 if not inhabited:
                     raise Rejected("Transition state type is empty", symbol=symbol)
             elif symbol in goals:
@@ -467,6 +479,7 @@ def admit(source, *, budget=None, store: ArtifactStore | None = None):
                     inhabited = True
                     e.evaluate(goal["body"], {"state": state}, budget)
                     checks["goal_states"] += 1
+                    checked_inputs += 1
                 if not inhabited:
                     raise Rejected("Goal state type is empty", symbol=symbol)
             elif declarations[symbol]["kind"] == "presentation":
@@ -480,8 +493,10 @@ def admit(source, *, budget=None, store: ArtifactStore | None = None):
             "work": budget.used,
             "scope": "Closed finite definitions; empirical fidelity is not established.",
         }
+        phase = "artifacts"
         index = {}
         for symbol in ordered:
+            current = symbol
             budget.tick()
             artifact = {
                 "profile": PROFILE,
@@ -494,13 +509,20 @@ def admit(source, *, budget=None, store: ArtifactStore | None = None):
         root = {"profile": PROFILE, "declarations": index, "checker": CHECKER}
         version = store.put(encode(root))
         report["work"] = budget.used
-        e.types = MappingProxyType(types)
         e.functions = MappingProxyType(functions)
         model = Model(document, e, transitions, goals, graph, index, version, report, store)
         return Admission("accepted", model, report)
     except ResourceLimit as error:
         return Admission(
-            "inconclusive", None, {"error": error.as_dict(), "symbol": current, "work": budget.used}
+            "inconclusive",
+            None,
+            {
+                "error": error.as_dict(),
+                "symbol": current,
+                "work": budget.used,
+                "phase": phase,
+                "symbol_inputs_completed": checked_inputs if phase == "exhaustive_validation" else None,
+            },
         )
     except RecursionError:
         error = ResourceLimit("Interpreter recursion limit reached")

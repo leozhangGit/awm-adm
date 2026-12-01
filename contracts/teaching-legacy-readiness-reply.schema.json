@@ -36,7 +36,7 @@
               "type": "string",
               "description": "Local limits: 1 to 128 characters."
             },
-            "description": "Local limits: 1 to 4 items."
+            "description": "Local limits: 1 to 8 items."
           },
           "subject": {
             "type": "string",
@@ -77,7 +77,7 @@
               "type": "string",
               "description": "Local limits: 1 to 128 characters."
             },
-            "description": "Local limits: 1 to 4 items."
+            "description": "Local limits: 1 to 8 items."
           },
           "requested_capability": {
             "type": "string",
@@ -268,7 +268,7 @@
                       "type": "string",
                       "description": "Local limits: 1 to 128 characters."
                     },
-                    "description": "Local limits: 1 to 4 items."
+                    "description": "Local limits: 1 to 8 items."
                   },
                   "interfaces": {
                     "type": "array",
@@ -393,7 +393,7 @@
                                   "type": "string",
                                   "description": "Local limits: 1 to 128 characters."
                                 },
-                                "description": "Stable entity identifiers, not display names: 1\u2013128 ASCII characters, beginning with a letter or digit, followed by letters, digits, underscore, dot, colon or hyphen; no spaces. Preserve existing accepted identifiers. Distinct entities must not collapse onto the same identifier. Choosing an identifier does not change or resolve ambiguous entity meaning. Local limits: 1 to 128 items."
+                                "description": "Stable entity identifiers, not display names: 1–128 ASCII characters, beginning with a letter or digit, followed by letters, digits, underscore, dot, colon or hyphen; no spaces. Preserve existing accepted identifiers. Distinct entities must not collapse onto the same identifier. Choosing an identifier does not change or resolve ambiguous entity meaning. Local limits: 1 to 128 items."
                               },
                               "predicates": {
                                 "type": "array",

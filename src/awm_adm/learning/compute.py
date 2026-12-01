@@ -5,17 +5,19 @@ import base64
 from ..engine import (
     build_candidate,
     construction,
-    construction_format,
-    provider_format,
     validate_snapshot,
 )
 from ..engine.acquisition import check_proposal, validate_contract
 from ..engine.candidates import CandidatePackage
 from ..engine.diagnostics import bounded, capture
-from ..engine.errors import ADMError
+from ..engine.errors import ADMError, ResourceLimit
+from ..providers.acquisition_format import SERVICE_STOPS, decode
 from ..providers.wire import make_wire, provenance, specification
 from ..runtime.protocol import pack, unpack
+from ..teaching.construction_policy import check_helpers
 from . import preservation
+from .feedback import provider_request
+from .representation import provider_report
 
 
 def package(value):
@@ -66,6 +68,8 @@ def compute(task, budget):
             "accepted_theory": base.version,
             "feedback": task.get("feedback", []),
         }
+        if task.get("learning_budget") is not None:
+            context["learning_budget"] = task["learning_budget"]
         if local_preservation:
             context["task"] = {
                 k: v
@@ -74,12 +78,22 @@ def compute(task, budget):
             }
             context["task"]["local_preservation"] = {
                 "count": len(retained),
-                "instruction": "Propose only the requested interfaces. The receiver will preserve unchanged accepted dependent definitions locally and revalidate the complete candidate.",
+                "instruction": "Keep requested interfaces fixed and use only permitted fresh helpers. The receiver will preserve unchanged accepted dependent definitions locally and revalidate the complete candidate.",
             }
         if body["disclose_model"]:
             if local_preservation:
+                from ..teaching.coverage import Condition
+                from ..teaching.provider_format import ReviewedCondition
+
+                coverage = body["task"].get("condition_coverage")
+                dependencies = set()
+                if coverage is not None:
+                    for row in coverage["conditions"]:
+                        budget.tick()
+                        schema = ReviewedCondition if "contrast" in row else Condition
+                        dependencies.update(schema.model_validate(row).dependencies)
                 context["model"], context["model_selection"] = preservation.selected_model(
-                    base, contract, budget
+                    base, contract, budget, dependencies=dependencies
                 )
             else:
                 context["model"] = base.document()
@@ -98,13 +112,17 @@ def compute(task, budget):
         output = task["outcome"]["text"]
         diagnostic = capture(output, semantic=True)
         try:
-            value = (
-                construction_format.decode_update(output.encode(), budget, contract)
-                if body["construction"]
-                else provider_format.decode_proposal(output.encode(), budget, contract)
+            value = decode(output.encode(), budget, contract, construction=body["construction"])
+            diagnostic["provider_report"] = provider_report(
+                value.get("summary", ""), value.get("representation_issue"), body["task"]
             )
-            if value.get("status") == "needs_evidence":
-                return {"status": "needs_evidence", "diagnostic": diagnostic, "work": budget.used}
+            if value.get("status") in {"needs_evidence", *SERVICE_STOPS}:
+                return {
+                    "status": value["status"],
+                    "diagnostic": diagnostic,
+                    "failure_diagnostics": provider_request(value["status"]),
+                    "work": budget.used,
+                }
             evidence = {
                 "artifact_kind": "evidence",
                 "evidence_kind": "provider_statement",
@@ -116,10 +134,19 @@ def compute(task, budget):
                 merged = construction.merge(
                     draft, {"draft": value["draft"], "evidence": [evidence]}, contract, budget
                 )
+                check_helpers(body, base, contract, merged["declarations"])
                 if not local_preservation:
                     preservation.check(merged, retained)
+                from .helper_feasibility import check as check_helper_feasibility
+
+                feasibility = check_helper_feasibility(body, base, contract, merged["declarations"], budget)
+                if feasibility is not None:
+                    diagnostic["helper_feasibility"] = feasibility
                 draft = merged
                 construction.complete(draft, contract, base, budget)
+                from .repair_components import check as check_components
+
+                check_components(body["task"].get("repair_components"), draft["declarations"], budget)
                 declarations, retractions = draft["declarations"], draft["retractions"]
                 sources, support = list(draft["evidence"].values()), draft["support"]
             else:
@@ -190,6 +217,38 @@ def compute(task, budget):
             "work": budget.used,
         }
         if decision["status"] == "accepted":
+            from ..teaching import cases
+
+            suite = body["task"].get("task_cases")
+            if suite is not None:
+                try:
+                    record = cases.execute(
+                        instance._model, suite, body["task"].get("condition_coverage"), context, budget
+                    )
+                except ResourceLimit as error:
+                    return {
+                        "status": "inconclusive",
+                        "decision": {"report": {"error": error.as_dict()}, "stage": "task_cases"},
+                        "work": budget.used,
+                    }
+                result["task_case_check"] = record
+                if record["status"] == "inconclusive":
+                    return {
+                        "status": "inconclusive",
+                        "decision": {"report": {"error": record["error"]}, "stage": "task_cases"},
+                        "task_case_check": record,
+                        "work": budget.used,
+                    }
+                if record["status"] == "mismatch":
+                    return {
+                        "status": "invalid",
+                        "decision": {
+                            "report": {"error": cases.mismatch(record, suite)},
+                            "stage": "task_cases",
+                        },
+                        "task_case_check": record,
+                        "work": budget.used,
+                    }
             from ..sources.compute import projected
             from .changes import publication_effects
 
@@ -197,6 +256,20 @@ def compute(task, budget):
                 from ..teaching.reaffirmation import unchanged
 
                 result["reaffirmation"] = unchanged(current["model"], instance._model, task["reaffirmation"])
+            if suite is not None and not task.get("reaffirmation"):
+                from ..teaching.capabilities import publish
+
+                try:
+                    result["capability_metadata"] = publish(
+                        instance, body, task.get("teaching_intent"), record, budget
+                    )
+                except ResourceLimit as error:
+                    return {
+                        "status": "inconclusive",
+                        "decision": {"report": {"error": error.as_dict()}, "stage": "capability_metadata"},
+                        "task_case_check": record,
+                        "work": budget.used,
+                    }
             after = {"model": instance._model, "support": instance._support, "blobs": instance._blobs}
             projected(after, budget)
             result["effects"] = publication_effects(current, instance, budget)

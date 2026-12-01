@@ -40,10 +40,11 @@ class LocalLimits(dict):
 
 def limits(runtime, owner, *, legacy=None):
     profile = owner.get("local_maintenance") if owner else None
+    request = (owner or {}).get("request_limits") or runtime.config.request.model_dump()
     if profile is None:
-        return dict(legacy or runtime.limits())
+        return dict(legacy or request)
     return LocalLimits(
-        {**runtime.limits(), "max_work": MAINTENANCE_WORK, "max_duration_ms": MAINTENANCE_SECONDS * 1000},
+        {**request, "max_work": MAINTENANCE_WORK, "max_duration_ms": MAINTENANCE_SECONDS * 1000},
         profile,
     )
 

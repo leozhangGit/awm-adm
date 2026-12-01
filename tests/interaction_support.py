@@ -75,7 +75,13 @@ def respond(rt, reply):
     assert job is not None
     with rt.store.db() as db:
         grant = loads(db.execute("SELECT body FROM grants WHERE id=?", (job["grant_id"],)).fetchone()[0])
-    version = grant["provenance"]["prompt_version"]
+    version = (
+        grant["provenance"]["prompt_version"]
+        .replace("/40", "/38")
+        .replace("/41", "/39")
+        .replace("/42", "/38")
+        .replace("/43", "/39")
+    )
     if version in {
         "adm-teaching-preparation/8",
         "adm-teaching-preparation/9",
@@ -88,36 +94,158 @@ def respond(rt, reply):
         "adm-teaching-preparation/17",
         "adm-teaching-preparation/22",
         "adm-teaching-preparation/23",
+        "adm-teaching-preparation/24",
+        "adm-teaching-preparation/25",
+        "adm-teaching-preparation/26",
+        "adm-teaching-preparation/27",
+        "adm-teaching-preparation/28",
+        "adm-teaching-preparation/29",
+        "adm-teaching-preparation/30",
+        "adm-teaching-preparation/31",
+        "adm-teaching-preparation/32",
+        "adm-teaching-preparation/33",
+        "adm-teaching-preparation/34",
+        "adm-teaching-preparation/35",
+        "adm-teaching-preparation/36",
+        "adm-teaching-preparation/38",
+        "adm-teaching-preparation/39",
+        "adm-teaching-preparation/37",
         "adm-teaching-preparation/20",
         "adm-teaching-preparation/21",
         "adm-teaching-preparation/18",
         "adm-teaching-preparation/19",
     }:
-        task = rt.conversations.teaching.get(grant["adm"], grant["conversation_work_id"])
+        task = rt.conversations.teaching.get(
+            grant["adm"], grant.get("conversation_work_id") or grant["teaching_task_id"]
+        )
         convert = (
             temporal_reply
-            if grant["provenance"]["prompt_version"].endswith(
-                ("/10", "/11", "/12", "/14", "/16", "/18", "/20", "/22")
+            if version.endswith(
+                (
+                    "/10",
+                    "/11",
+                    "/12",
+                    "/14",
+                    "/16",
+                    "/18",
+                    "/20",
+                    "/22",
+                    "/24",
+                    "/26",
+                    "/28",
+                    "/30",
+                    "/32",
+                    "/34",
+                    "/36",
+                    "/38",
+                )
             )
             else shared_reply
-            if grant["provenance"]["prompt_version"].endswith("/9")
+            if version.endswith("/9")
             else selected_reply
         )
-        version = grant["provenance"]["prompt_version"]
-        if not version.endswith(("/15", "/17", "/19", "/21", "/23")):
+        version = (
+            grant["provenance"]["prompt_version"]
+            .replace("/40", "/38")
+            .replace("/41", "/39")
+            .replace("/42", "/38")
+            .replace("/43", "/39")
+        )
+        if not version.endswith(
+            ("/15", "/17", "/19", "/21", "/23", "/25", "/27", "/29", "/31", "/33", "/35", "/37", "/39")
+        ):
             reply = convert(reply, task["material_manifest"])
-        if version.endswith(("/14", "/15", "/16", "/17", "/18", "/19", "/20", "/21", "/22", "/23")):
+        if version.endswith(
+            (
+                "/14",
+                "/15",
+                "/16",
+                "/17",
+                "/18",
+                "/19",
+                "/20",
+                "/21",
+                "/22",
+                "/23",
+                "/24",
+                "/25",
+                "/26",
+                "/27",
+                "/28",
+                "/29",
+                "/30",
+                "/31",
+                "/32",
+                "/33",
+                "/34",
+                "/36",
+                "/38",
+                "/35",
+                "/37",
+                "/39",
+            )
+        ):
             reply = assessed_reply(
                 reply,
                 [i["id"] for i in task["inputs"]],
-                temporal=version.endswith(("/14", "/16", "/18", "/20", "/22")),
+                temporal=version.endswith(
+                    (
+                        "/14",
+                        "/16",
+                        "/18",
+                        "/20",
+                        "/22",
+                        "/24",
+                        "/26",
+                        "/28",
+                        "/30",
+                        "/32",
+                        "/34",
+                        "/36",
+                        "/38",
+                    )
+                ),
             )
-    if version.endswith(("/22", "/23")):
+    if version.endswith(
+        (
+            "/22",
+            "/23",
+            "/24",
+            "/25",
+            "/26",
+            "/27",
+            "/28",
+            "/29",
+            "/30",
+            "/31",
+            "/32",
+            "/33",
+            "/34",
+            "/36",
+            "/38",
+            "/35",
+            "/37",
+            "/39",
+        )
+    ):
         reply["profile"] = (
-            "awm-adm-teaching-reply/8" if version.endswith("/22") else "awm-adm-teaching-reply/9"
+            "awm-adm-teaching-reply/8"
+            if version.endswith(("/22", "/24", "/26", "/28", "/30", "/32", "/34", "/36", "/38"))
+            else "awm-adm-teaching-reply/9"
         )
         for child in (reply.get("plan") or {}).get("children", []):
             child.setdefault("reuse_symbols", [])
+    if version in {"adm-teaching-preparation/38", "adm-teaching-preparation/39"}:
+        from .teaching_wire import covered_reply
+
+        reply = covered_reply(reply, task["inputs"], temporal=version.endswith("/38"))
+    if grant["provenance"]["prompt_version"] in {
+        "adm-teaching-preparation/42",
+        "adm-teaching-preparation/43",
+    }:
+        from .teaching_wire import measured_reply
+
+        reply = measured_reply(reply, temporal=version.endswith("/38"))
     rt.learning.authorize(job["grant_id"], job["lease"])
     rt.learning.outcome(
         job["grant_id"],
@@ -174,7 +302,13 @@ def reply(rt, value):
     assert job
     with rt.store.db() as db:
         grant = loads(db.execute("SELECT body FROM grants WHERE id=?", (job["grant_id"],)).fetchone()[0])
-    version = grant["provenance"]["prompt_version"]
+    version = (
+        grant["provenance"]["prompt_version"]
+        .replace("/40", "/38")
+        .replace("/41", "/39")
+        .replace("/42", "/38")
+        .replace("/43", "/39")
+    )
     if version in {
         "adm-source-extraction/3",
         "adm-source-extraction/4",

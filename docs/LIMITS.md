@@ -2,7 +2,7 @@
 
 Ordinary use requires no monetary allowance, spending form or financial expiry. Finite execution bounds prevent unbounded provider loops and protect local serving capacity. Console, plugin and API requests share the same policy.
 
-The console’s [Settings page](SETTINGS.md) edits the shared call policy and model/storage capacity policy. Saved installation values override startup configuration without a restart; new work captures those values.
+The console’s [Settings page](SETTINGS.md) edits the shared call policy, model/storage capacities, working sets and local request budgets. Saved installation values override startup configuration without a restart; new work captures those values.
 
 ## Shared provider-call policy
 
@@ -37,12 +37,22 @@ For a finite operation permitting N calls, default input/output envelopes are N 
 | Operation | Calls | Input ceiling | Output ceiling | Outer duration |
 | --- | ---: | ---: | ---: | ---: |
 | One provider operation | 1 | 256,000 | 32,768 | 8 minutes |
-| Ordinary Ask or automatic acquisition child | 2 | 512,000 | 65,536 | 15 minutes |
-| Explicit default learning episode | 3 | 768,000 | 98,304 | 22 minutes |
+| Ordinary Ask | 2 | 512,000 | 65,536 | 15 minutes |
+| Default learning episode or Teach acquisition objective | 3 | 768,000 | 98,304 | 22 minutes |
 | Six-call source batch | 6 | 1,536,000 | 196,608 | 43 minutes |
 | Twenty-call finite batch | 20 | 5,120,000 | 655,360 | 141 minutes |
 
-Teach captures a finite root envelope before preparation and narrows it to the checked plan: one preparation, up to four children, then one completion explanation. Acquisition children permit two calls; source children six. Four acquisition children give ten calls and a 71-minute ceiling. The largest source-heavy plan permits 26 calls, 6,656,000 input units, 851,968 output tokens and 183 minutes. These provider aggregation figures exclude the shared local maintenance envelope: new maintenance-enabled orchestration adds at most 900 seconds once per operation, shared by its local phases. Explicit smaller total bounds remain effective. These are worst-case bounds, not typical waiting times or promises of learning success. Work finishes as soon as it completes or cannot continue.
+Teach captures a finite root envelope before preparation and narrows it to the checked plan: one preparation, up to the configured number of objectives, then one completion explanation. Each acquisition objective uses the captured `learning_attempts` setting; source objectives allow six extraction calls and checked reaffirmation uses no acquisition calls. With the default three learning attempts, one acquisition objective permits five total calls / 36 minutes; four acquisition objectives permit fourteen calls / 99 minutes. Before preparation, reserve `2 + objective_limit * max(learning_attempts, 6)` calls, then narrow to `2 + sum(actual child call counts)`. There is no separate two-call acquisition override. Raising attempts recalculates parent call, token and time envelopes together.
+
+These provider aggregation figures exclude the shared local maintenance envelope: new maintenance-enabled orchestration adds at most 900 seconds once per operation, shared by its local phases. Explicit smaller total bounds remain effective. These are worst-case bounds, not typical waiting times or promises of learning success. Work finishes as soon as it completes or cannot continue.
+
+**Learning attempts per objective** is editable in Settings and defaults to `[learning.episode].max_calls` (three). It includes the first acquisition call. Direct episodes inherit the same setting; explicit smaller episode limits remain effective. The supported numeric range is 1–100, subject to the unchanged episode envelope ceiling of 10,000,000 input units, 10,000,000 output tokens and 24 hours. Settings reports the effective maximum for the current per-call limits (39 at the standard profile), and incompatible combinations are rejected before saving. No-progress stopping remains two unchanged draft/error comparisons, capped by the permitted attempt count. Completion, cancellation, missing evidence, uncertainty and local-resource exhaustion may stop work sooner.
+
+Each new Teach request captures the attempt policy explicitly. Tasks without this capture retain their original two-call allocation; stopped tasks are not restarted or given additional calls when settings change. Known/unknown usage and historical limits remain intact. The provider receives service-authored call usage, remaining attempts including the current call, and outstanding-definition counts. Guidance asks for complete supported definitions when feasible, never invented behavior or relaxed validation. Partial output remains private.
+
+Episode exhaustion reports `learning_call_limit_reached` or `learning_token_limit_reached`, the resource, used/limit/required/available counts, call counts, and required/constructed/missing definition counts. The local message identifies unfinished work and says no additional call was dispatched. These diagnostics survive episode, objective, completion summary, interaction and plugin reads. Historical `quota_exceeded` records retain their original diagnosis.
+
+Repair-feedback packets retain a 16 KiB encoded-byte bound independently of provider output limits. Required checked errors take precedence over optional output excerpts; shortening an excerpt must not remove the missing-symbol/dependency list or counterexample. An essential-context overflow or retained omission stops locally with `repair_context_capacity_exceeded` / `repair_context_unavailable` before another dispatch. A provider request for internal diagnostics returns `repair_context_requested`, distinct from a domain/source `needs_evidence` report. See [checked repair feedback](LEARNING.md#checked-repair-feedback).
 
 A dispatch is counted once against each applicable parent and once in global usage. Known usage settles the global reservation, including failed known calls. Unknown dispatched calls retain reservations. Smaller explicit aggregate budgets stay effective. A new call is refused if its parent cannot fit the captured execution and delivery time; it is not squeezed into the parent's final seconds.
 
@@ -58,14 +68,16 @@ Claim also captures a result-delivery deadline three seconds after provider expi
 
 Human clarification waits do not expire financial authority. An explicit reply starts a bounded continuation, without retrying an uncertain call. Polling, configuration changes and restart make no provider request.
 
-Safe capacity diagnostics report scope, required/available values and provider_call_dispatched: false. Dispatch reads expose execution_limits with captured call, queue/aggregate deadlines, provider expiry and delivery deadline where known. Provider diagnostics retain measured timing and reported usage separately. Historical unknown fields remain unknown. See [provider failures](PROVIDER_FAILURES.md).
+Pre-dispatch capacity diagnostics report scope, required/available values and `provider_call_dispatched: false`. A checked provider-plan working-cap rejection records that its preparation call was dispatched; no configuration or learning has started. Dispatch reads expose execution_limits with captured call, queue/aggregate deadlines, provider expiry and delivery deadline where known. Provider diagnostics retain measured timing and reported usage separately. Historical unknown fields remain unknown. See [provider failures](PROVIDER_FAILURES.md).
 
 ## Other independent bounds
 
 | Area | Current behavior |
 | --- | --- |
 | Direct input | 65,536 characters; HTTP JSON body at most 2 MiB |
-| Selected context | Six prior owner turns / 16 KiB, same model and channel |
+| Selected context | Up to six prior owner turns / 16 KiB, configurable in Settings; same model and channel |
+| Teach lineage | Up to eight linked inputs / 128 KiB canonical UTF-8 JSON, including metadata; configurable for new work |
+| Teaching definitions | Up to four children, 32 interfaces each and 128 KiB acquisition contract per child; configurable downwards |
 | Attachments | UTF-8 Markdown/text/JSON/JSONL; 256 KiB original bytes each; finite selected scope |
 | Provider transport response | 2 MiB; semantic schema/content bounds still apply |
 | Local request | One million work units / ten seconds by default; model maintenance shares a separate durable 100-million-work / 900-second envelope |
@@ -88,3 +100,19 @@ An extraction has at most 100 claims and a collection page at most 100 items. Ex
 A checked reaffirmation child makes no acquisition call. Its root provider envelope counts preparation and completion plus any other learning/source children; local compute, retained receipt, snapshot and evidence-size limits still apply.
 
 See [Model capacity and storage](CAPACITY.md) for accumulated registries, revision deduplication, transfer bounds, queue/history separation and captured capacity diagnostics.
+
+## Whole-call context selection
+
+Ask and Teach preparation, including bounded representation repair, size optional model/catalog/source/history views against the captured complete-wire input reservation. Each starts with a byte window of at most one quarter of that reservation (up to 256 KiB), then locally reduces optional views if necessary. Partial views retain explicit completeness metadata and replayable selection identities. This is bounded local construction before reservation, not a provider retry. Original Teach inputs, selected materials, independent requirements and exact required dependency closures are never shortened to make a call fit. If the minimum selected context plus mandatory content still exceeds the budget, `input_capacity_exceeded` reports the full required/available estimate and no call is sent. The ordinary preparation context references the original input rather than copying that same text a second time as its objective.
+
+A retained original's size, an acquisition candidate's size and the complete provider wire are separate budgets. Eight inputs need not fit if their encoded bytes exceed 128 KiB. A 128 KiB input packet repeated across 32 declaration-intent evidence records fits the ordinary 8 MB candidate transport in the verified fixture; other evidence and syntax limits still apply. Capacity is not a promise that every valid combination can fit one call.
+
+Conversational helper functions share the captured authored-declaration limit; they do not get another allowance. New executable children receive at most `teach_interfaces - required_interface_count` fresh helper names. The default total remains 32 and no-progress stopping remains effective independently of learning attempts. Existing byte, private-draft, local-work and admission bounds still apply. Required interfaces consume the allowance first; a full required set leaves no optional helper slots.
+
+Preparation derives a finite-input lower bound from all proposed parameter products, transition state/action pairs and goal states, summed across the plan. It compares this with remaining local validation work, not catalog or provider-token capacity. `representation_capacity_exceeded` stops clearly oversized interfaces before construction. Passing this check reserves no extra work and does not guarantee later body, dependency or requirement checks will fit. Counts saturate at the safe JSON integer boundary with `count_exact: false`; diagnostic interface lists are bounded to eight paths. See [preparation feasibility](LEARNING.md#input-domains-and-preparation-feasibility).
+
+Preparation compares an input-enumeration and argument-membership work lower bound with the remaining maintenance budget; body/helper execution, owner checks and later phases cost extra. A bound within budget is not a feasibility guarantee. Admission exhaustion preserves its first work/time limit and phase diagnostics, remains inconclusive and cannot publish that objective. No automatic retry or budget enlargement follows.
+
+Covered executable objectives may spend one of their existing learning attempts on representation preparation after a completed attributable representation stop. Remaining construction attempts decrease accordingly; root token and duration envelopes are unchanged. At most one repair is allowed per objective, with no retry of uncertain outcomes. Coverage metadata has 256 entries, eight cases per entry and 4,096 characters per case JSON field; all existing response and compute limits remain applicable.
+
+Ask clarification chains allow at most four messages, including the original question. This fixed bound is independent of the configurable `teach_messages` limit. A refused continuation retains the earlier interaction and creates no provider call or publication; a complete restated question starts an independent exchange.

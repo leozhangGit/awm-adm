@@ -57,6 +57,10 @@ Use `adm_ask` to recall decisions, check a proposed choice or derive supported c
 
 Ask naturally for relevant saved records when no time filter is intended; the service can perform bounded evidence recall while retaining each record's time and provenance. Do not supply an invented search window or choose an arbitrary source to satisfy internal fields. Distinguish the subject's time from observation/publication time. Recall of an earlier calculation is not a newly computed result, and a value embedded only in descriptive text is not a checked typed answer. Report partial pages and unresolved differences honestly; seek a clarification only when meaning affects the requested answer. Do not run extra paid checks just to demonstrate storage succeeded.
 
+When available, read `workflow_outcome` for publication references, unfinished objectives, diagnostic authority and continuation. Its continuation is guidance, not permission to retry. An unknown provider dispatch needs reconciliation using the same retained work identity. Older service replies may omit this field; use their exact receipts and status.
+
+Capability descriptions explain proposed meaning and input roles. Returning a requirement or saved observation is different from checking that it is satisfied; caller-supplied judgments are not authenticated observations. Executed task examples check those examples only. Missing descriptions, a lexical search miss or an incomplete page do not establish that the model lacks a capability.
+
 Report the checked outcome plainly, with model scope and uncertainty when relevant. Preserve checked units, temporal scope and attribution. A paginated or empty collection is not proof that no event occurred. Keep provider explanation separate from the local outcome. Unknown, unsupported, partial, stale or unavailable is not successful validation. Read the actual accepted/rejected receipts; a successful transport or fluent summary does not prove acceptance.
 
 ## Handle conflicts and mode changes

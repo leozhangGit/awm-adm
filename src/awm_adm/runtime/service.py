@@ -91,7 +91,9 @@ class Runtime:
         }
 
     def limits(self, requested=None):
-        maximum = self.config.request.model_dump()
+        maximum = (
+            self.settings.values.local_request if hasattr(self, "settings") else self.config.request
+        ).model_dump()
         value = {**maximum, **(requested or {})}
         if set(value) != set(maximum) or any(
             type(v) is not int or v < 1 or v > maximum[k] for k, v in value.items()

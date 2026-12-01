@@ -45,6 +45,8 @@ Ask obtains a read-only interpretation, validates it and executes supported oper
 
 Shared meaning/representation guidance supplies a captured system timezone. A date-only historical question becomes a whole civil-day period with application-resolved UTC bounds. The source-service adapter checks complete active evidence coverage and value constancy; the finite core and source validators retain their contracts. See [temporal interpretation](TEMPORAL_INTERPRETATION.md).
 
+Teaching provenance is independent of representation: an observed conditional behavior may use finite executable definitions while retaining its source and historical scope. Scalar observations use the evidence path. Neither successful representation nor admission turns an observation into a design obligation or proves external implementation fidelity.
+
 A clear Teach submission authorizes preparation, bounded acquisition, checking and admissible publication within its expressed meaning and selected material. Ambiguity produces a clarification, not a routine approval form. Empty independent requirements do not prevent automatic admission; installed requirements remain mandatory and cannot be replaced by provider assertions. See [Teaching](TEACHING.md) and [Execution](TEACHING_EXECUTION.md).
 
 Finite call, task, compute and storage bounds remain internal operating controls. Scheduling preserves capacity for local serving. There are no financial setup gates or idle clarification countdowns. Actual dispatch and usage are recorded once; an uncertain dispatched call is never repeated automatically.
@@ -94,3 +96,9 @@ The service temporal adapter keeps instant observations, uncertain occurrences, 
 Each model stores immutable canonical artifacts by digest and retains revision manifests and exact support references. This shares unchanged bytes without sharing ownership across models. Separate derived indexes provide bounded symbol, dependency, registry and evidence pages; an index is never proof or accepted authority. Catalog selection for a provider carries explicit coverage and stays small independently of accumulated model size.
 
 Large snapshots and private compute use streamed containers and receiver-owned read-only handles. Checked output is staged under reservations and published only after the original revision/policy/cancellation fences pass. Maintenance phases share one durable work/time envelope. Active queue bounds and retained history are separate; a completed record does not occupy an active-work slot. [Model capacity](CAPACITY.md) specifies the counts, byte bounds, migration, failure handling and verification gate.
+
+Finite admission retains all enumeration and membership obligations. Bounded reuse of immutable type parsing is local to one model, is not persisted as assurance and does not cache function outcomes. Computation exhaustion preserves its first checker location and effective budget through durable service diagnostics; see [learning](LEARNING.md#admission-work-and-diagnostic-fidelity).
+
+## Capability quality at the service boundary
+
+Complete ordinary admission runs in an isolated receiver before the service executes captured task examples. Only successful complete candidates activate. Portable descriptions and historical check records use immutable evidence; executable artifact encodings and owner requirements remain unchanged. Derived search is bound to accepted theory/support, while deterministic workflow summaries preserve publication and dispatch authority. See [capability quality](CAPABILITY_QUALITY.md) and [workflow outcomes](WORKFLOW_OUTCOMES.md).

@@ -154,6 +154,33 @@ def record(entry, artifacts, origin=None):
                 for eid in (origin or {}).get("evidence", [])
             ],
         }
+        descriptions = []
+        for eid in (origin or {}).get("evidence", []):
+            content = artifacts[eid].get("content")
+            if (
+                isinstance(content, dict)
+                and content.get("profile") == "adm-capability-description/1"
+                and content.get("definition_digest") == entry["digest"]
+                and content.get("symbol") == value["symbol"]
+                and content.get("semantic_scope_verified") is False
+                and isinstance(content.get("purpose"), str)
+                and isinstance(content.get("scope"), str)
+            ):
+                descriptions.append(
+                    {
+                        "artifact_id": eid,
+                        "purpose": content["purpose"][:2000],
+                        "description_abbreviated": bool(content.get("fields_abbreviated", ["unknown"])),
+                        "scope": content["scope"][:1000],
+                        "authority": "provider_proposed",
+                        "case_assurance": "historical_evidence_only",
+                    }
+                )
+        if descriptions:
+            row["capability"] = {
+                "status": "available" if len(descriptions) == 1 else "conflicting",
+                "descriptions": descriptions if len(descriptions) == 1 else [],
+            }
         for eid in (origin or {}).get("evidence", []):
             if (
                 isinstance(artifacts[eid].get("content"), dict)

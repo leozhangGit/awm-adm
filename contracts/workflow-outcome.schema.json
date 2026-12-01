@@ -1,0 +1,167 @@
+{
+  "$defs": {
+    "Publication": {
+      "additionalProperties": false,
+      "properties": {
+        "objective_id": {
+          "title": "Objective Id",
+          "type": "string"
+        },
+        "receipt_id": {
+          "title": "Receipt Id",
+          "type": "string"
+        },
+        "revision_id": {
+          "title": "Revision Id",
+          "type": "string"
+        },
+        "classification": {
+          "title": "Classification",
+          "type": "string"
+        }
+      },
+      "required": [
+        "objective_id",
+        "receipt_id",
+        "revision_id",
+        "classification"
+      ],
+      "title": "Publication",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "profile": {
+      "const": "adm-workflow-outcome/1",
+      "default": "adm-workflow-outcome/1",
+      "title": "Profile",
+      "type": "string"
+    },
+    "authority": {
+      "const": "service_records",
+      "default": "service_records",
+      "title": "Authority",
+      "type": "string"
+    },
+    "interaction_id": {
+      "title": "Interaction Id",
+      "type": "string"
+    },
+    "model_id": {
+      "title": "Model Id",
+      "type": "string"
+    },
+    "status": {
+      "title": "Status",
+      "type": "string"
+    },
+    "stage": {
+      "title": "Stage",
+      "type": "string"
+    },
+    "code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Code"
+    },
+    "finding_authority": {
+      "title": "Finding Authority",
+      "type": "string"
+    },
+    "checked_result_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Checked Result Id"
+    },
+    "publication": {
+      "items": {
+        "$ref": "#/$defs/Publication"
+      },
+      "maxItems": 32,
+      "title": "Publication",
+      "type": "array"
+    },
+    "publication_count": {
+      "title": "Publication Count",
+      "type": "integer"
+    },
+    "publication_complete": {
+      "title": "Publication Complete",
+      "type": "boolean"
+    },
+    "objectives": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Objectives",
+      "type": "object"
+    },
+    "dispatch": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "title": "Dispatch",
+      "type": "object"
+    },
+    "continuation": {
+      "title": "Continuation",
+      "type": "string"
+    },
+    "automatic_retry": {
+      "const": false,
+      "default": false,
+      "title": "Automatic Retry",
+      "type": "boolean"
+    },
+    "detail_url": {
+      "title": "Detail Url",
+      "type": "string"
+    },
+    "assurance": {
+      "title": "Assurance",
+      "type": "string"
+    }
+  },
+  "required": [
+    "interaction_id",
+    "model_id",
+    "status",
+    "stage",
+    "code",
+    "finding_authority",
+    "checked_result_id",
+    "publication",
+    "publication_count",
+    "publication_complete",
+    "objectives",
+    "dispatch",
+    "continuation",
+    "detail_url",
+    "assurance"
+  ],
+  "title": "WorkflowOutcome",
+  "type": "object"
+}

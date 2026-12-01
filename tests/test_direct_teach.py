@@ -252,7 +252,10 @@ def test_installed_independent_requirements_still_reject_a_wrong_complete_candid
     wrong = definition()
     wrong["result"]["definitions"]["math.double"]["body"] = wire_expression({"op": "literal", "value": 0})
     reply(rt, wrong)
-    # Local rejection can request one bounded diagnostic revision; it never publishes the bad draft.
+    # Local rejection can use the captured attempts; it never publishes the bad draft.
+    pump(rt, key, uid, lambda _: has_ready(rt))
+    assert not rt.query(key, {"op": "capabilities"})["result"]["value"]["declarations"]
+    reply(rt, wrong)
     pump(rt, key, uid, lambda _: has_ready(rt))
     assert not rt.query(key, {"op": "capabilities"})["result"]["value"]["declarations"]
     reply(rt, wrong)

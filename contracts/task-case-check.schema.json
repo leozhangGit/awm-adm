@@ -1,0 +1,151 @@
+{
+  "$defs": {
+    "CaseResult": {
+      "additionalProperties": false,
+      "properties": {
+        "index": {
+          "exclusiveMaximum": 2048,
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "actual": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "passed": {
+          "title": "Passed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "index",
+        "actual",
+        "passed"
+      ],
+      "title": "CaseResult",
+      "type": "object"
+    },
+    "JsonValue": {}
+  },
+  "additionalProperties": false,
+  "properties": {
+    "profile": {
+      "const": "adm-task-case-check/1",
+      "title": "Profile",
+      "type": "string"
+    },
+    "authority": {
+      "const": "local_interpreter_examples",
+      "title": "Authority",
+      "type": "string"
+    },
+    "suite_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Suite Digest",
+      "type": "string"
+    },
+    "theory_root": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Theory Root",
+      "type": "string"
+    },
+    "dependencies": {
+      "patternProperties": {
+        "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)+$": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 200
+      },
+      "title": "Dependencies",
+      "type": "object"
+    },
+    "prior_context": {
+      "additionalProperties": true,
+      "title": "Prior Context",
+      "type": "object"
+    },
+    "status": {
+      "enum": [
+        "passed",
+        "not_applicable",
+        "mismatch",
+        "inconclusive"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "complete": {
+      "title": "Complete",
+      "type": "boolean"
+    },
+    "executed": {
+      "maximum": 2048,
+      "minimum": 0,
+      "title": "Executed",
+      "type": "integer"
+    },
+    "total": {
+      "maximum": 2048,
+      "minimum": 0,
+      "title": "Total",
+      "type": "integer"
+    },
+    "results": {
+      "items": {
+        "$ref": "#/$defs/CaseResult"
+      },
+      "maxItems": 2048,
+      "title": "Results",
+      "type": "array"
+    },
+    "work": {
+      "minimum": 0,
+      "title": "Work",
+      "type": "integer"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Error"
+    },
+    "semantic_scope_verified": {
+      "const": false,
+      "title": "Semantic Scope Verified",
+      "type": "boolean"
+    },
+    "external_truth": {
+      "const": "not_established",
+      "title": "External Truth",
+      "type": "string"
+    }
+  },
+  "required": [
+    "profile",
+    "authority",
+    "suite_digest",
+    "theory_root",
+    "dependencies",
+    "prior_context",
+    "status",
+    "complete",
+    "executed",
+    "total",
+    "results",
+    "work",
+    "error",
+    "semantic_scope_verified",
+    "external_truth"
+  ],
+  "title": "TaskCaseCheck",
+  "type": "object"
+}

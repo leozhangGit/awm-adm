@@ -3,6 +3,8 @@ import { api } from "./api.ts";
 import { Notice } from "./components.tsx";
 import {
   capacityLabels,
+  workLabels,
+  requestLabels,
   settingsDraft,
   settingsValues,
 } from "./serviceSettings.ts";
@@ -50,7 +52,12 @@ export function ServiceSettings() {
           method: "PUT",
           body: {
             expected_revision: saved.revision,
-            values: settingsValues(draft, saved.capacity_bounds),
+            values: settingsValues(
+              draft,
+              saved.capacity_bounds,
+              saved.work_bounds,
+              saved.request_bounds,
+            ),
           },
         }),
       );
@@ -143,6 +150,29 @@ export function ServiceSettings() {
                 bounded separately.
               </small>
             </label>
+            {draft.attempts !== undefined && (
+              <label>
+                Learning attempts per objective
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  step="1"
+                  value={draft.attempts}
+                  disabled={busy}
+                  onChange={(e) => change("attempts", e.target.value)}
+                />
+                <small>
+                  Maximum acquisition calls to construct and check one
+                  objective, including the first attempt. Total token and time
+                  budgets are derived automatically. Work stops sooner on
+                  completion, no progress or an uncertain provider outcome. With
+                  these per-call limits, the episode must fit 10 million
+                  input/output units and 24 hours. Existing tasks keep their
+                  original limits.
+                </small>
+              </label>
+            )}
             <h2>Model capacity</h2>
             <label>
               Predicate cap per model
@@ -165,6 +195,68 @@ export function ServiceSettings() {
               Running tasks keep their captured limits. Lowering a model limit
               does not remove existing knowledge; it restricts further growth.
             </p>
+            {(
+              [
+                [
+                  "model_work",
+                  "Teaching, context and source intake",
+                  workLabels,
+                  saved?.work_bounds,
+                ],
+                [
+                  "local_request",
+                  "Local requests and search",
+                  requestLabels,
+                  saved?.request_bounds,
+                ],
+              ] as const
+            ).map(
+              ([group, title, labels, limits]) =>
+                draft[group] &&
+                limits && (
+                  <details key={group}>
+                    <summary>{title}</summary>
+                    <p>
+                      These are working limits for individual tasks. They do not
+                      change accepted knowledge or permit skipping validation. A
+                      complete provider request must also fit its shared input
+                      ceiling.
+                    </p>
+                    <div className="two-columns">
+                      {Object.entries(labels).map(([key, label]) => (
+                        <label key={key}>
+                          {label}
+                          <input
+                            type="number"
+                            step="1"
+                            min={limits[key].minimum}
+                            max={limits[key].maximum}
+                            value={draft[group]![key]}
+                            disabled={busy}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setDraft(
+                                (old) =>
+                                  old && {
+                                    ...old,
+                                    [group]: { ...old[group], [key]: value },
+                                  },
+                              );
+                              setMessage("");
+                            }}
+                          />
+                          <small>
+                            Supported range:{" "}
+                            {limits[key].minimum.toLocaleString()}–
+                            {limits[key].maximum.toLocaleString()}{" "}
+                            {limits[key].unit}.
+                          </small>
+                        </label>
+                      ))}
+                    </div>
+                  </details>
+                ),
+            )}
             {draft.capacity && saved?.capacity_bounds && (
               <details>
                 <summary>Capacity and storage limits</summary>
@@ -207,6 +299,24 @@ export function ServiceSettings() {
                     );
                   })}
                 </div>
+              </details>
+            )}
+            {saved?.fixed_bounds && (
+              <details>
+                <summary>Fixed representation and validation bounds</summary>
+                <p>
+                  These define supported formats and checking envelopes. They
+                  are not editable settings; changing them requires an
+                  implementation and verification change.
+                </p>
+                <dl>
+                  {Object.entries(saved.fixed_bounds).map(([key, value]) => (
+                    <div key={key}>
+                      <dt>{key.replaceAll("_", " ")}</dt>
+                      <dd>{value.toLocaleString()}</dd>
+                    </div>
+                  ))}
+                </dl>
               </details>
             )}
           </>

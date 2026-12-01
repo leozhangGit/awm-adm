@@ -235,11 +235,9 @@ def test_changed_owner_context_fences_append_without_acknowledgement(rig):
 def test_managed_local_compute_caps_cannot_grow_with_operator_defaults(rig):
     rt, gw = rig
     # Managed work uses the contract's 1M/5s ceiling even if the runtime allows more.
-    rt.config = rt.config.model_copy(
-        update={
-            "request": rt.config.request.model_copy(update={"max_work": 5000000, "max_duration_ms": 20000})
-        }
-    )
+    from .test_service_settings import change
+
+    change(rt, local_request={**rt.limits(), "max_work": 5000000, "max_duration_ms": 20000})
     assert rt.sources.managed_limits(parent="bounded")["max_work"] == 1000000
     assert rt.sources.managed_limits(parent="bounded")["max_duration_ms"] == 5000
     assert rt.sources.managed_limits()["max_work"] == 5000000

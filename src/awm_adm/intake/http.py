@@ -1,6 +1,6 @@
 """Owner uploads and strictly append-only connector boundary."""
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 
 from .models import AppendCredential, AppendInput, Upload
 
@@ -9,9 +9,11 @@ def attach(app, auth, service):
     router = APIRouter(prefix="/api/v1/adms/{adm}")
 
     @router.get("/attachments")
-    def listing(request: Request, adm: str):
+    def listing(
+        request: Request, adm: str, before: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=100)
+    ):
         auth.require(request, adm, owner=True)
-        return service.attachments(adm)
+        return service.attachments(adm, before=before, limit=limit)
 
     @router.post("/attachments", status_code=201)
     def upload(request: Request, adm: str, body: Upload):

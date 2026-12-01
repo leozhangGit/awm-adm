@@ -21,8 +21,18 @@ from ..providers.diagnostics import account_outcome
 from ..providers.wire import make_wire, provenance, specification
 from ..runtime.protocol import RuntimeFault, dumps, loads
 from ..runtime.supervisor import Supervisor
-from .diagnostics import InputCapacityExceeded, LimitExceeded, capacity_diagnostic
+from .diagnostics import (
+    InputCapacityExceeded,
+    LimitExceeded,
+    admission_capacity,
+    capacity_diagnostic,
+    check_episode_capacity,
+    learning_progress,
+)
+from .feedback import pack as pack_feedback
+from .feedback import require_complete
 from .models import ConnectionInput, EpisodeInput, TestConnection
+from .representation import stopped as construction_stopped
 
 FINAL = {"accepted", "stopped", "cancelled", "rejected"}
 RECEIPT_FINAL = {"accepted", "rejected", "invalid", "partial", "cancelled", "inconclusive"}
@@ -76,7 +86,9 @@ class LearningService:
             "remote_calls_enabled": bool(row["enabled"]),
             "gateway_key": loads(row["public_key"]) if row["public_key"] else None,
             "call_caps": self.runtime.settings.call.limits(),
-            "episode_caps": self.config.episode_limits(self.runtime.settings.call.limits()),
+            "episode_caps": self.config.episode_limits(
+                self.runtime.settings.call.limits(), policy=self.runtime.settings.episode.model_dump()
+            ),
         }
 
     def configure(self, body):
@@ -180,7 +192,9 @@ class LearningService:
         call_cap = parent["llm_limits"]["call"] if parent else self.runtime.settings.call
         body["call_limits"] = resolve_call(call_cap, body["call_limits"])
         body["limits"] = self.config.episode_limits(
-            body["call_limits"], body["limits"], policy=parent.get("episode_policy") if parent else None
+            body["call_limits"],
+            body["limits"],
+            policy=parent.get("episode_policy") if parent else self.runtime.settings.episode.model_dump(),
         )
 
     def _usable(self, key, version, purpose):
@@ -267,9 +281,15 @@ class LearningService:
                 from ..teaching.intent import capture as capture_intent
 
                 owner = self.runtime.conversations.teaching.get(key, parent_task)
-                child = next(
-                    c for c in owner["specification"]["children"] if c["id"] == body["idempotency_key"]
+                step = next(
+                    s
+                    for s in owner["execution"]["steps"]
+                    if s.get("episode_input", {}).get("idempotency_key") == body["idempotency_key"]
                 )
+                child = next(c for c in owner["specification"]["children"] if c["id"] == step["id"])
+                repair = step.get("representation_repair")
+                if repair and repair["status"] == "checked":
+                    child = repair["child"]
                 ep["teaching_intent"] = capture_intent(owner, child)
                 if child["kind"] == "reaffirmation":
                     ep["reaffirmation"] = child["reaffirm_declarations"]
@@ -505,9 +525,7 @@ class LearningService:
             if episode:
                 ep = self._get(adm, episode)
                 used = self.usage(episode=episode)
-                for field, amount in reserve.items():
-                    if used[field] + amount > ep["body"]["limits"]["max_" + field]:
-                        fault("quota_exceeded", "Episode provider allowance exhausted")
+                check_episode_capacity(ep, used, reserve)
             body = {
                 **body,
                 "id": uid(),
@@ -1334,7 +1352,7 @@ class LearningService:
                 with self.store.lock:
                     ep = self._get(key, ep["id"])
                     if ep["status"] not in FINAL:
-                        self._stop(key, ep, error.code)
+                        self._stop(key, ep, error.code, diagnostic=capacity_diagnostic(error))
             return True
         return False
 
@@ -1391,8 +1409,19 @@ class LearningService:
     def _prepare(self, key, ep):
         if ep.get("reaffirmation"):
             return self._prepare_reaffirmation(key, ep)
+        require_complete(ep["feedback"])
+        usage = self.usage(episode=ep["id"])
+        check_episode_capacity(ep, usage, {"calls": 1})
+        learning_budget = {
+            "calls_used": usage["calls"],
+            "calls_limit": ep["body"]["limits"]["max_calls"],
+            "calls_remaining_including_this": ep["body"]["limits"]["max_calls"] - usage["calls"],
+            **learning_progress(ep),
+        }
         c = self.connection(ep["body"]["connection_id"], private=True)
-        value = self._compute(key, ep, "learning_prepare", {"connection": c})
+        value = self._compute(
+            key, ep, "learning_prepare", {"connection": c, "learning_budget": learning_budget}
+        )
         with self.store.lock:
             ep = self._get(key, ep["id"])
             if ep["status"] != "preparing":
@@ -1499,16 +1528,26 @@ class LearningService:
                     self.store.emit(
                         db, key, "candidate.awaiting_review", receipt["id"], data={"episode_id": ep["id"]}
                     )
-            if value["status"] == "needs_evidence":
-                self._stop(key, ep, "needs_evidence")
+            if value["status"] == "needs_replanning":
+                diagnostic = construction_stopped(
+                    ep,
+                    self.usage(episode=ep["id"]),
+                    "representation_revision_requested",
+                    value["diagnostic"].get("provider_report"),
+                )
+                self._stop(key, ep, "representation_revision_requested", diagnostic=diagnostic)
+            elif value["status"] in {"needs_evidence", "needs_repair_context"}:
+                self._stop(
+                    key, ep, value["failure_diagnostics"]["code"], diagnostic=value["failure_diagnostics"]
+                )
             elif ep["no_progress"] >= ep["body"]["limits"]["no_progress_attempts"]:
-                self._stop(key, ep, "no_progress")
+                self._stop(
+                    key, ep, "no_progress", diagnostic=construction_stopped(ep, self.usage(episode=ep["id"]))
+                )
 
     def _feedback(self, ep, diagnostic):
-        from ..engine.diagnostics import bounded
-
         # Only local bounded diagnostics go into the next unchanged acquisition contract.
-        feedback = bounded(diagnostic)
+        feedback = pack_feedback(diagnostic)
         content = diagnostic.get("content_digest") or fingerprint(
             {"draft": ep["draft"], "error": diagnostic.get("error")}
         )
@@ -1556,6 +1595,10 @@ class LearningService:
             data["decision_revision"] = current["revision_id"]
             data["decision_context"] = current["context"]
             data["effects"] = value.get("effects")
+            if "capability_metadata" in value:
+                data["capability_metadata"] = value["capability_metadata"]
+            if "task_case_check" in value:
+                data["task_case_check"] = value["task_case_check"]
             data["accepted_revision"] = None
             with self.store.db(key) as db, self.store.transaction(db):
                 db.execute(
@@ -1629,12 +1672,17 @@ class LearningService:
                         ep.update(
                             status="rejected", reason="backward_precedence" if backward else "inconclusive"
                         )
+                        diagnostic = admission_capacity(value["decision"].get("report", {}))
+                        if diagnostic is not None:
+                            ep["failure_diagnostics"] = {**diagnostic, "receipt_id": receipt["id"]}
                     else:
                         self._feedback(
                             ep,
                             {
-                                "error": value["decision"],
-                                "content_digest": ep["history"][-1]["diagnostic"].get("content_digest"),
+                                "error": error or value["decision"],
+                                "content_digest": fingerprint(
+                                    {"draft": ep["draft"], "error": error or value["decision"]}
+                                ),
                             },
                         )
                 self._save(db, ep)
@@ -1648,5 +1696,7 @@ class LearningService:
             if ep["status"] == "rejected":
                 self._stop(key, ep, ep["reason"], "rejected")
             elif ep["no_progress"] >= ep["body"]["limits"]["no_progress_attempts"]:
-                self._stop(key, ep, "no_progress")
+                self._stop(
+                    key, ep, "no_progress", diagnostic=construction_stopped(ep, self.usage(episode=ep["id"]))
+                )
             self.runtime.coordinator.wake.set()

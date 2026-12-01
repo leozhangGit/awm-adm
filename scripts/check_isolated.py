@@ -104,6 +104,7 @@ def main():
                 export / "codex-plugin",
             )
             run([isolated_python, "-I", "-m", "pytest", "-q"], export)
+            run([isolated_python, "scripts/export_capability_contracts.py", "--check"], export)
             run([isolated_python, "scripts/check_boundaries.py"], export)
             run([isolated_python, "scripts/check_public_release.py"], export)
             run([isolated_python, "-I", "-m", "awm_adm", "check-config", "config/default.toml"], export)

@@ -143,6 +143,11 @@ class Ask:
             self.lock.release()
 
     def prepare(self, key, work):
+        from ..providers.context_budget import prepare
+
+        return prepare(work, lambda size: self._prepare(key, work, size))
+
+    def _prepare(self, key, work, context_bytes):
         from ..temporal import context
 
         meta = self.rt.language.vocabulary(key)
@@ -153,10 +158,14 @@ class Ask:
             "language_ask_catalog" if work["preferences"].get("snapshot_history") else "language_catalog",
             limits=local_limits(self.rt, work),
             catalog_utterance=work["text"] + " " + str(work["selected_context"]),
+            context_bytes=context_bytes,
         )
         work["vocabulary"] = checked["catalog"]["vocabulary"]
         work["catalog_selection"] = checked["catalog"].get("selection")
         work["catalog_digest"] = checked["catalog"]["digest"]
+        work["capability_descriptions"] = {
+            s: h["capability"] for s, h in checked["catalog"]["declarations"].items() if "capability" in h
+        }
         # Only this conversation's explicitly linked successful results may be named.
         with self.store.db(key) as db:
             conv = self.s._conversation(db, work["conversation_id"])
@@ -187,7 +196,7 @@ class Ask:
 
             if projection:
                 projection, selection = context_window(
-                    projection, work["text"] + " " + str(work["selected_context"])
+                    projection, work["text"] + " " + str(work["selected_context"]), max_bytes=context_bytes
                 )
                 spec["context"]["owner_catalog_selection"] = selection
             spec["context"]["owner_fact_projection"] = projection
@@ -208,6 +217,10 @@ class Ask:
             limits = captured_call(work)
             output_limit = limits["max_output_tokens"]
             raw, estimate = make_wire(conn, spec, output_limit)
+            from ..learning.diagnostics import InputCapacityExceeded
+
+            if estimate > limits["max_input_tokens"]:
+                raise InputCapacityExceeded(estimate, limits["max_input_tokens"])
             if len(raw) > self.rt.config.server.max_body_bytes:
                 fault("resource_exhausted", "This interpretation context exceeds the request size limit")
             prov = provenance(spec, raw)
@@ -332,7 +345,10 @@ class Ask:
         ):
             fault("stale_context", "Checked intent meaning changed")
         envelope = Request(
-            idempotency_key="ask:" + work["id"], query=query, limits=self.rt.limits(), on_gap="report"
+            idempotency_key="ask:" + work["id"],
+            query=query,
+            limits=work.get("request_limits", self.rt.config.request.model_dump()),
+            on_gap="report",
         ).model_dump()
         with self.store.lock, self.store.db(key) as db, self.store.transaction(db):
             self.s.grant_valid({"adm": key, "conversation_work_id": work["id"]})
@@ -351,6 +367,7 @@ class Ask:
                 request,
                 question=work["text"],
                 user_turns=work["selected_context"],
+                capabilities=work.get("capability_descriptions"),
                 temporal_resolution=(work.get("interpretation") or {})
                 .get("parsed", {})
                 .get("temporal_resolution"),
@@ -377,7 +394,11 @@ class Ask:
             if request["status"] not in TERMINAL_LOCAL:
                 return
             work["packet"], work["local_outcome"] = packet(
-                work["context"], request, question=work["text"], user_turns=work["selected_context"]
+                work["context"],
+                request,
+                question=work["text"],
+                user_turns=work["selected_context"],
+                capabilities=work.get("capability_descriptions"),
             )
             work["outcome_digest"] = fingerprint(request.get("result") or work["local_outcome"])
         value, body = work["packet"], work["local_outcome"]

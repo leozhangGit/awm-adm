@@ -42,12 +42,6 @@ export type Adm = Context & {
   archived?: boolean;
   revision_id?: string;
 };
-export type Model = {
-  revision_id: string;
-  context: Context;
-  declarations: Record<string, Declaration>;
-  artifacts: { digest: string; role: string; value: Json }[];
-};
 export type Result = {
   result_id: string;
   binding: {

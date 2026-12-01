@@ -179,6 +179,11 @@ class FeedService:
                 **({"parent_task": parent_task, "allowance_id": allowance_id} if parent_task else {}),
                 "id": str(uuid4()),
                 "llm_policy": POLICY,
+                "work_policy": (
+                    self.runtime.conversations.teaching.get(key, parent_task).get("work_policy")
+                    if parent_task
+                    else self.runtime.settings.values.model_work.model_dump()
+                ),
                 "local_maintenance_profile": "adm-maintenance/1",
                 "body": body,
                 "generation": 1,
@@ -273,6 +278,7 @@ class FeedService:
                     else {}
                 ),
                 "id": rid,
+                "work_policy": feed.get("work_policy"),
                 "source_seq": source["seq"],
                 "source": source["id"],
                 "status": "queued",

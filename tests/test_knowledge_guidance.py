@@ -33,8 +33,11 @@ def test_preparation_preserves_intent_as_data_without_model_specific_guidance(se
     b["context"]["temporal_context"] = a["context"]["temporal_context"]
     assert a == b
     assert PREPARATION in a["instructions"]
-    assert a["schema"] == response_schema(temporal_evidence=selected, assessed=True, reaffirmation=True)
-    assert a["context"]["objective"] == original
+    assert a["schema"] == response_schema(
+        temporal_evidence=selected, assessed=True, reaffirmation=True, coverage=True, measured=True
+    )
+    assert a["context"]["objective"]["input_id"] == task["inputs"][0]["id"]
+    assert a["context"]["inputs"][0]["text"] == original
     assert a["context"]["inputs"] == task["inputs"]
 
 

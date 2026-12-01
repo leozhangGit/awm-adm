@@ -127,14 +127,14 @@ def assemble(declarations, retained, sources, support, base):
     return {**declarations, **retained}, [*sources, note], support
 
 
-def selected_model(base, contract, budget):
+def selected_model(base, contract, budget, *, dependencies=()):
     """Complete prerequisite closure, without unrelated accepted bodies on the wire."""
     from ..engine.errors import ResourceLimit
     from ..engine.model import PROFILE as MODEL_PROFILE
     from ..engine.model import declaration_references
 
     index = base.index
-    pending = set(contract["required_symbols"])
+    pending = set(contract["required_symbols"]) | set(dependencies)
     for header in contract["interfaces"].values():
         pending.update(declaration_references(header))
     selected = set()
